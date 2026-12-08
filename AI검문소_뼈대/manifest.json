@@ -1,0 +1,29 @@
+{
+  "manifest_version": 3,
+  "name": "AI 검문소 (뼈대)",
+  "version": "0.1.0",
+  "description": "ChatGPT·Claude에 보내기 전에 개인정보를 검사하는 확장 프로그램 - 팀 개발용 뼈대",
+  "permissions": ["storage", "offscreen", "activeTab"],
+  "background": { "service_worker": "src/background.js" },
+  "action": { "default_title": "AI 검문소", "default_popup": "popup/popup.html" },
+  "content_scripts": [
+    {
+      "matches": ["https://chatgpt.com/*", "https://chat.openai.com/*", "https://claude.ai/*"],
+      "js": [
+        "src/types.js",
+        "src/adapters/chatgpt.js",
+        "src/adapters/claude.js",
+        "src/detector.js",
+        "src/policy.js",
+        "src/masker.js",
+        "src/image.js",
+        "src/ui.js",
+        "src/restorer.js",
+        "src/watcher.js",
+        "src/collector.js",
+        "src/main.js"
+      ],
+      "run_at": "document_start"
+    }
+  ]
+}

@@ -1,0 +1,9 @@
+/* [임시 스타일] TODO(C): Figma ③ 확장 팝업 디자인 적용 */
+body { width: 300px; margin: 0; padding: 12px 14px; font: 13px sans-serif; display: flex; flex-direction: column; gap: 10px; }
+header { display: flex; justify-content: space-between; align-items: center; }
+h1 { font-size: 15px; margin: 0; }
+.ver { font-size: 12px; color: #1d4ed8; }
+.status, .stats, .rows div { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.status { background: #eef4ff; border-radius: 8px; padding: 10px; }
+.stats div { flex: 1; border: 1px solid #ddd; border-radius: 8px; padding: 8px; text-align: center; }
+.todo { color: #b42318; font-size: 12px; margin: 0; }
