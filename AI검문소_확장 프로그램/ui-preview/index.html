@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="utf-8" />
+    <title>AI 검문소 · UI 미리보기</title>
+    <link rel="stylesheet" href="preview.css" />
+  </head>
+  <body>
+    <header>
+      <p class="kicker">AI 검문소 · UI 미리보기</p>
+      <h1>핵심 화면 4개를 눌러보는 프로그램</h1>
+      <p class="sub">
+        확장 설치 없이 이 파일만 열면 돼요. 화면은 실제 확장과 <b>같은 코드</b>(<code>src/ui.js</code>, <code>popup/</code>)로 그리고,
+        검사 결과는 가짜 샘플을 미리 검사해 둔 값을 씁니다. AI 사이트로는 아무것도 보내지 않아요.
+      </p>
+    </header>
+
+    <main>
+      <!-- ① -->
+      <section class="card">
+        <div class="head"><h2>① 전송 직전 검문 패널</h2><span class="tag">글</span></div>
+        <p class="desc">아래 글을 고쳐 보고 <b>보내기</b>를 누르면, 실제 확장과 똑같이 검사해서 패널을 띄워요.</p>
+        <textarea id="text" rows="6"></textarea>
+        <div class="actions"><button id="sendText" class="primary">보내기</button></div>
+        <div class="result" id="textResult" hidden>
+          <p class="label">AI에 보내질 글</p>
+          <pre id="textOut"></pre>
+        </div>
+      </section>
+
+      <!-- ② -->
+      <section class="card">
+        <div class="head"><h2>② 이미지 · 파일 검문 창</h2><span class="tag">사진 · 문서</span></div>
+        <p class="desc">가짜 계약서 사진과 이력서(Word)를 미리 검사해 둔 결과로 창을 띄워요. 토글을 바꾸면 사진 미리보기가 바로 바뀌어요.</p>
+        <div class="actions">
+          <button id="openImage" class="primary">사진 검문 열기</button>
+          <button id="openFiles">문서 검문 열기 (Word + 예전 hwp)</button>
+        </div>
+        <div class="result" id="fileResult" hidden>
+          <p class="label" id="fileLabel">결과</p>
+          <img id="imgOut" alt="가린 사진 결과" hidden />
+          <pre id="fileOut"></pre>
+        </div>
+      </section>
+
+      <!-- ③ -->
+      <section class="card">
+        <div class="head"><h2>③ 확장 팝업</h2><span class="tag">툴바</span></div>
+        <p class="desc">툴바 아이콘을 누르면 뜨는 창이에요. 상태를 바꿔 보세요.</p>
+        <div class="seg" role="tablist">
+          <button class="on" data-q="?site=chatgpt.com">AI 사이트 (보호 중)</button>
+          <button data-q="">일반 사이트 (대기 중)</button>
+          <button data-q="?site=chatgpt.com&enabled=false">꺼짐</button>
+        </div>
+        <iframe id="popup" src="../popup/popup.html?site=chatgpt.com" title="확장 팝업 미리보기"></iframe>
+      </section>
+
+      <!-- ④ -->
+      <section class="card">
+        <div class="head"><h2>④ 글자 읽기 실패 · 보호 꺼짐 · 답변 복원</h2><span class="tag">AI 사이트 위</span></div>
+        <p class="desc">사진 글자를 못 읽었을 때의 알림, 입력창을 못 찾았을 때의 경고 띠와, AI 답변 속 자리표시를 내 화면에서만 원래 값으로 보여주는 모습이에요.</p>
+        <div class="actions">
+          <button id="showBanner" class="danger">보호 꺼짐 띠 띄우기</button>
+          <button id="showOcrFail" class="danger">글자 읽기 실패 알림</button>
+          <button id="getAnswer" class="primary">AI 답변 받기</button>
+        </div>
+        <div class="chat">
+          <p class="label">AI 답변</p>
+          <p id="answer" class="answer">(① 에서 글을 보낸 뒤, 또는 바로 "AI 답변 받기"를 눌러 보세요)</p>
+        </div>
+      </section>
+    </main>
+
+    <footer>
+      디자인 기준: Figma "AI 검문소 UI 시안" · 모든 데이터는 가짜 샘플 · 이 화면에서 바꾼 설정은 저장되지 않아요
+    </footer>
+
+    <script>
+      // 미리보기에서는 경고 창을 열어서(open) 그려 개발자 도구로 살펴볼 수 있게 한다
+      window.AIGateUI_SHADOW_MODE = 'open';
+    </script>
+    <script src="../src/detector.js"></script>
+    <script src="../src/draw.js"></script>
+    <script src="../src/image-utils.js"></script>
+    <script src="../src/ui.js"></script>
+    <script src="sample-data.js"></script>
+    <script src="preview.js"></script>
+  </body>
+</html>

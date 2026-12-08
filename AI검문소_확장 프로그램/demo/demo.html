@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="utf-8" />
+    <title>AI 검문소 데모</title>
+    <link rel="stylesheet" href="demo.css" />
+  </head>
+  <body>
+    <main>
+      <h1>🛡️ AI 검문소 데모</h1>
+      <p class="sub">ChatGPT 없이도 검문소가 어떻게 작동하는지 볼 수 있는 시연용 페이지예요. 아래 예시는 모두 가짜 정보예요.</p>
+
+      <section>
+        <h2>1. 글 검사</h2>
+        <textarea id="prompt" rows="6"></textarea>
+        <div class="row">
+          <button id="fill">예시 문장 넣기</button>
+          <button id="send" class="primary">AI에 보내기 (가상)</button>
+        </div>
+        <div class="grid">
+          <div>
+            <h3>AI에 실제로 전달된 내용</h3>
+            <pre id="sent">-</pre>
+          </div>
+          <div>
+            <h3>내 화면에 보이는 답변 (원래 값 복원)</h3>
+            <pre id="answer">-</pre>
+          </div>
+        </div>
+      </section>
+
+      <section>
+        <h2>2. 파일 검사 (사진 · 문서)</h2>
+        <input type="file" id="files" multiple accept="image/*,.pdf,.docx,.pptx,.xlsx,.hwpx,.hwp,.txt,.md,.csv,.json" />
+        <p class="sub">사진(OCR·위치 정보), PDF, Word, PowerPoint, Excel, 한글(hwpx), 텍스트 파일을 원래 형식 그대로 검사해요. <code>samples/</code> 폴더의 가짜 샘플로 시험해 보세요.</p>
+        <div class="grid">
+          <div>
+            <h3>원본</h3>
+            <ul id="origList" class="files"></ul>
+          </div>
+          <div>
+            <h3>AI에 보낼 파일 (눌러서 받기)</h3>
+            <ul id="outList" class="files"></ul>
+          </div>
+        </div>
+        <img id="after" alt="" />
+      </section>
+    </main>
+    <script src="../src/detector.js"></script>
+    <script src="../src/draw.js"></script>
+    <script src="../src/image-utils.js"></script>
+    <script src="../src/ui.js"></script>
+    <script src="../src/files.js"></script>
+    <script src="demo.js"></script>
+  </body>
+</html>

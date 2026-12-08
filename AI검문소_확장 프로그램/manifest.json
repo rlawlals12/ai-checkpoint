@@ -1,0 +1,40 @@
+{
+  "manifest_version": 3,
+  "name": "AI 검문소",
+  "version": "0.4.0",
+  "description": "ChatGPT·Claude에 글·사진·문서를 보내기 전에 개인정보와 비밀키, 숨은 명령을 찾아 가려주는 확장 프로그램 (대학 프로젝트)",
+  "permissions": [
+    "storage",
+    "offscreen",
+    "activeTab"
+  ],
+  "background": {
+    "service_worker": "src/background.js"
+  },
+  "action": {
+    "default_title": "AI 검문소",
+    "default_popup": "popup/popup.html"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://chatgpt.com/*",
+        "https://chat.openai.com/*",
+        "https://claude.ai/*"
+      ],
+      "js": [
+        "src/detector.js",
+        "src/draw.js",
+        "src/image-utils.js",
+        "src/ui.js",
+        "src/files.js",
+        "src/content.js"
+      ],
+      "run_at": "document_start"
+    }
+  ],
+  "content_security_policy": {
+    "extension_pages": "script-src 'self' 'wasm-unsafe-eval'; object-src 'self'"
+  },
+  "minimum_chrome_version": "116"
+}

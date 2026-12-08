@@ -1,0 +1,196 @@
+// 실행: node tests/detector.test.js
+const assert = require('node:assert/strict');
+const D = require('../src/detector.js');
+
+let passed = 0;
+function test(name, fn) {
+  try {
+    fn();
+    passed++;
+    console.log(`  ✓ ${name}`);
+  } catch (e) {
+    console.error(`  ✗ ${name}\n    ${e.message}`);
+    process.exitCode = 1;
+  }
+}
+const types = (text, opt) => D.detect(text, opt).map((f) => `${f.type}:${f.value}`);
+
+console.log('탐지');
+test('주민등록번호 (하이픈 있음/없음)', () => {
+  assert.deepEqual(types('제 주민번호는 900101-1234567 입니다'), ['RRN:900101-1234567']);
+  assert.deepEqual(types('9001011234567'), ['RRN:9001011234567']);
+});
+test('날짜가 아닌 13자리는 주민번호로 보지 않음', () => {
+  assert.ok(!types('991399-1234567').some((t) => t.startsWith('RRN')));
+});
+test('카드번호 (Luhn 검증 통과만)', () => {
+  assert.deepEqual(types('카드 4111 1111 1111 1111 로 결제'), ['CARD:4111 1111 1111 1111']);
+  assert.deepEqual(types('번호 4111 1111 1111 1112'), []);
+});
+test('휴대폰·유선 전화번호', () => {
+  assert.deepEqual(types('연락처 010-1234-5678'), ['PHONE:010-1234-5678']);
+  assert.deepEqual(types('사무실 02-123-4567'), ['PHONE:02-123-4567']);
+});
+test('이메일', () => {
+  assert.deepEqual(types('메일 minsu.kim@example.com 으로'), ['EMAIL:minsu.kim@example.com']);
+});
+test('계좌번호는 은행 단어가 근처에 있을 때만', () => {
+  assert.deepEqual(types('국민은행 123456-01-123456 으로 입금'), ['ACCOUNT:123456-01-123456']);
+  assert.deepEqual(types('주문번호 123456-01-123456'), []);
+});
+test('운전면허번호', () => {
+  assert.deepEqual(types('면허 11-23-456789-01'), ['DRIVER:11-23-456789-01']);
+});
+test('여권번호', () => {
+  assert.deepEqual(types('여권번호 M12345678'), ['PASSPORT:M12345678']);
+});
+test('주소', () => {
+  assert.deepEqual(types('경기도 성남시 분당구 판교역로 235 로 오세요'), ['ADDRESS:경기도 성남시 분당구 판교역로 235']);
+  assert.deepEqual(types('서울특별시 관악구 관악로 1'), ['ADDRESS:서울특별시 관악구 관악로 1']);
+  assert.deepEqual(types('우리 집은 101동 1203호'), ['ADDRESS:101동 1203호']);
+});
+test('이름 (규칙 기반 추정)', () => {
+  assert.deepEqual(types('이름: 홍길동'), ['NAME:홍길동']);
+  assert.deepEqual(types('김민수 씨에게 전달해 주세요'), ['NAME:김민수']);
+  assert.deepEqual(types('박지은님 안녕하세요'), ['NAME:박지은']);
+});
+test('일반 문장은 탐지하지 않음', () => {
+  assert.deepEqual(types('이번 주에 정말 바빴어요. 2026-11-27 회의는 3시입니다.'), []);
+});
+test('건강 정보는 경고 등급', () => {
+  const f = D.detect('진단서에 우울증이라고 적혀 있어요');
+  assert.ok(f.length >= 2 && f.every((x) => x.level === D.LEVEL.WARN));
+});
+test('사용자 등록 단어', () => {
+  assert.deepEqual(types('우리 회사 한빛전자 기밀', { customWords: ['한빛전자'] }), ['CUSTOM:한빛전자']);
+});
+test('주민번호가 카드번호로 중복 탐지되지 않음', () => {
+  const f = D.detect('900101-1234567');
+  assert.equal(f.length, 1);
+  assert.equal(f[0].type, 'RRN');
+});
+
+console.log('비밀키');
+test('API 키·토큰은 반드시 가림', () => {
+  const f = D.detect('키 sk-proj-abcdefghijklmnopqrstuvwxyz123456, AWS AKIAIOSFODNN7EXAMPLE, ghp_abcdefghijklmnopqrstuvwxyzABCDEFGHIJ12, AIzaSyA1234567890abcdefghijklmnopqrstuv');
+  assert.equal(f.length, 4);
+  assert.ok(f.every((x) => x.type === 'SECRET' && x.level === D.LEVEL.REQUIRED));
+});
+test('URL 속 비밀번호와 PASSWORD= 값은 값만 가림', () => {
+  assert.deepEqual(types('https://minsu:Passw0rd!@github.com/a/b'), ['SECRET:Passw0rd!']);
+  assert.deepEqual(types('DB_PASSWORD=hunter2024'), ['SECRET:hunter2024']);
+});
+test('개인 키 블록 전체', () => {
+  const t = '-----BEGIN OPENSSH PRIVATE KEY-----\nb3BlbnNzaC1rZXk\n-----END OPENSSH PRIVATE KEY-----';
+  assert.deepEqual(types(t), [`SECRET:${t}`]);
+});
+test('비밀번호 안내 문장은 탐지하지 않음', () => {
+  assert.deepEqual(types('비밀번호: 8자 이상 입력하세요'), []);
+});
+test('항상 가림도 사용자가 확인 후 풀면(선택에서 빼면) 가리지 않음', () => {
+  const text = '키 AKIAIOSFODNN7EXAMPLE';
+  const f = D.detect(text);
+  assert.equal(D.mask(text, f).masked, '키 [비밀키1]'); // 기본: 가림
+  assert.equal(D.mask(text, f, []).masked, text); // 풀었을 때
+});
+test('위험도 단계: 카드·계좌는 항상 가림, 전화·이메일·주소는 권장 (PPT 3쪽)', () => {
+  const lv = (t) => D.detect(t)[0].level;
+  assert.equal(lv('4111 1111 1111 1111'), D.LEVEL.REQUIRED);
+  assert.equal(lv('국민은행 123456-01-123456'), D.LEVEL.REQUIRED);
+  assert.equal(lv('010-1234-5678'), D.LEVEL.RECOMMENDED);
+  assert.equal(lv('a@example.com'), D.LEVEL.RECOMMENDED);
+});
+
+console.log('이름 처리');
+test('이름만 있으면 경고만', () => {
+  const f = D.detect('김민수 씨 안녕하세요');
+  assert.equal(f[0].level, D.LEVEL.WARN);
+  assert.equal(D.mask('김민수 씨 안녕하세요', f).masked, '김민수 씨 안녕하세요');
+});
+test('이름 후보는 다른 개인정보와 함께여도 경고만 (이유 문구만 달라짐)', () => {
+  const n = D.detect('김민수 씨 010-1234-5678').find((x) => x.type === 'NAME');
+  assert.equal(n.level, D.LEVEL.WARN);
+  assert.ok(n.reason.includes('다른 개인정보와 함께'));
+});
+test('경고 항목도 사용자가 고르면 가림', () => {
+  const text = '김민수 씨 안녕하세요';
+  const f = D.detect(text);
+  assert.equal(D.mask(text, f, [f[0].id]).masked, '[이름1] 씨 안녕하세요');
+});
+test('모든 항목에 가린 이유가 있음', () => {
+  const f = D.detect('김민수 씨 010-1234-5678 우울증 AKIAIOSFODNN7EXAMPLE');
+  assert.ok(f.length === 4 && f.every((x) => typeof x.reason === 'string' && x.reason.length > 5));
+});
+
+console.log('주소 (잘림 수정)');
+test('번길·상세주소까지 이어서 찾음', () => {
+  assert.deepEqual(types('서울 강남구 테헤란로 123길 45, 101동 1203호로 와'), ['ADDRESS:서울 강남구 테헤란로 123길 45, 101동 1203호']);
+  assert.deepEqual(types('서울특별시 관악구 관악로 1 서울대학교 301동 118호'), ['ADDRESS:서울특별시 관악구 관악로 1 서울대학교 301동 118호']);
+  assert.deepEqual(types('부산광역시 해운대구 센텀중앙로 79 (우동) 3층'), ['ADDRESS:부산광역시 해운대구 센텀중앙로 79 (우동) 3층']);
+});
+test('시·군·구 없는 세종, 지번 주소, 읍 주소', () => {
+  assert.deepEqual(types('세종특별자치시 한누리대로 2130'), ['ADDRESS:세종특별자치시 한누리대로 2130']);
+  assert.deepEqual(types('성남시 분당구 정자동 178-1 에 있어요'), ['ADDRESS:성남시 분당구 정자동 178-1']);
+  assert.deepEqual(types('화성시 봉담읍 와우안길 17'), ['ADDRESS:화성시 봉담읍 와우안길 17']);
+});
+test('주소 뒤 일반 문장은 붙이지 않음', () => {
+  assert.deepEqual(types('서울시 관악구 관악로 1 이동해서 만나'), ['ADDRESS:서울시 관악구 관악로 1']);
+});
+test('placeholderFor는 같은 값에 같은 자리표시', () => {
+  const map = { '[이름1]': '홍길동' };
+  assert.equal(D.placeholderFor('NAME', '홍길동', map), '[이름1]');
+  assert.equal(D.placeholderFor('NAME', '김철수', map), '[이름2]');
+  assert.equal(map['[이름2]'], '김철수');
+});
+
+test('표 이름 칸 판별: 성씨로 시작하는 2~4글자만', () => {
+  assert.ok(D.looksLikeKoreanName('이영희') && D.looksLikeKoreanName('정우성'));
+  assert.ok(!D.looksLikeKoreanName('합계') && !D.looksLikeKoreanName('비고') && !D.looksLikeKoreanName('VIP'));
+});
+
+console.log('위치 계산');
+test('단어 전체가 개인정보면 상자도 단어 전체', () => {
+  const lines = [{ words: [{ text: '성명:', bbox: { x0: 228, y0: 0, x1: 297, y1: 30 } }, { text: '홍길동', bbox: { x0: 308, y0: 0, x1: 398, y1: 30 } }] }];
+  const f = D.detectInTokens(D.tokensFromOcrLines(lines));
+  assert.deepEqual(f[0].boxes, [{ x0: 308, x1: 398, y0: 0, y1: 30 }]);
+});
+test('조각 일부만 개인정보면 글자 폭 비율로 나눔', () => {
+  const f = D.detectInTokens([{ text: '전화 010-1234-5678', box: { x0: 0, y0: 0, x1: 100, y1: 10 }, sep: '\n' }]);
+  const b = f[0].boxes[0];
+  assert.ok(b.x0 > 10 && b.x0 < 30 && b.x1 === 100, JSON.stringify(b));
+});
+test('OCR이 글자마다 끊은 한글은 간격을 보고 다시 붙임', () => {
+  const w = (t, x0, x1) => ({ text: t, bbox: { x0, x1, y0: 0, y1: 20 } });
+  const lines = [{ words: [w('경기도', 0, 60), w('성남시', 70, 130), w('분당구', 140, 200), w('판', 210, 230), w('교', 232, 252), w('역', 254, 274), w('로', 276, 296), w('235', 306, 340)] }];
+  assert.deepEqual(D.detectInTokens(D.tokensFromOcrLines(lines)).map((f) => f.value), ['경기도 성남시 분당구 판교역로 235']);
+});
+
+console.log('가리기 / 되돌리기');
+test('자리표시로 바꾸고 원래대로 되돌림', () => {
+  const text = '김민수 씨 연락처는 010-1234-5678, 김민수 씨 메일은 a@b.com';
+  const f = D.detect(text);
+  // 이름은 '경고만'이라 사용자가 켰다고 가정하고 모두 고른다
+  const { masked, map } = D.mask(text, f, f.map((x) => x.id));
+  assert.equal(masked, '[이름1] 씨 연락처는 [전화1], [이름1] 씨 메일은 [이메일1]');
+  assert.equal(D.restore('네, [이름1] 씨에게 [전화1]로 연락하세요', map), '네, 김민수 씨에게 010-1234-5678로 연락하세요');
+});
+test('선택한 항목만 가림', () => {
+  const text = '김민수 씨 010-1234-5678';
+  const f = D.detect(text);
+  const phone = f.find((x) => x.type === 'PHONE');
+  const { masked } = D.mask(text, f, [phone.id]);
+  assert.equal(masked, '김민수 씨 [전화1]');
+});
+test('경고 등급은 가리지 않음', () => {
+  const text = '우울증 진단서 내용 해석해줘';
+  const { masked } = D.mask(text, D.detect(text));
+  assert.equal(masked, text);
+});
+test('이전 대화의 자리표시 번호를 이어서 씀', () => {
+  const prev = { '[전화1]': '010-1111-2222' };
+  const text = '새 번호 010-3333-4444, 예전 번호 010-1111-2222';
+  const { masked } = D.mask(text, D.detect(text), null, prev);
+  assert.equal(masked, '새 번호 [전화2], 예전 번호 [전화1]');
+});
+
+console.log(`\n${passed}개 통과`);
