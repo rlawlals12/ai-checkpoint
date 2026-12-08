@@ -42,6 +42,10 @@
     .row.off .main .to { color: #6B7280; font-weight: 400; }
     .row .why { font-size: 11px; color: #6B7280; line-height: 1.4; }
     .row .meta { font-size: 11px; color: #6B7280; }
+    .confirm { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 6px; padding: 8px 10px; border-radius: 8px;
+      background: #FFF4F4; border: 1px solid #F5C2C2; font-size: 12px; color: #8A1C1C; }
+    .confirm span { flex: 1; min-width: 180px; }
+    .lock { font-size: 11px; color: #B42318; white-space: nowrap; }
     .where { font-size: 11px; color: #374151; background: #F3F4F6; border-radius: 6px; padding: 1px 6px; white-space: nowrap; font-weight: 400; }
 
     .badge { flex: none; width: 72px; text-align: center; font-size: 12px; font-weight: 700; padding: 4px 0; border-radius: 6px; white-space: nowrap; }
@@ -54,6 +58,7 @@
     .switch::after { content: ''; width: 16px; height: 16px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgba(0,0,0,.2); }
     .switch[aria-checked="true"] { background: #2563EB; justify-content: flex-end; }
     .switch:disabled { cursor: not-allowed; opacity: .55; }
+    .switch[aria-checked="true"].locked { opacity: .8; }
     .switch:focus-visible, button:focus-visible { outline: 2px solid #93B4F5; outline-offset: 2px; }
 
     .foot { position: sticky; bottom: 0; background: #fff; padding: 12px 18px 12px; display: flex; flex-direction: column; gap: 10px; }
@@ -83,6 +88,8 @@
     .mini .label span { font-size: 11px; color: #6B7280; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .chips { display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap; }
     .note { font-size: 12px; color: #6B7280; margin: 0; line-height: 1.5; }
+    .fail { display: flex; flex-direction: column; gap: 4px; background: #FEE2E2; border: 1px solid #DC2626; border-radius: 10px; padding: 12px 14px; color: #B42318; font-size: 13px; }
+    .fail span { font-size: 12px; color: #7F1D1D; }
     .note.warn { color: #9A6700; }
     .ok { font-size: 13px; color: #15803D; margin: 0; }
     label.inc { display: flex; gap: 10px; align-items: center; font-size: 13px; }
@@ -151,6 +158,39 @@
     return b;
   }
 
+  /**
+   * 항목 토글. 2주차 결정(PPT 3쪽):
+   *  - 항상 가림: 미리 가리고 잠금. 풀려면 "확인 한 번 더" (아래에 확인 줄이 뜸)
+   *  - 가리기 권장·경고: 1클릭으로 켜고 끔
+   *  - fixed 항목(예: PDF 작성자 정보)은 풀 수 없음
+   * @param {HTMLElement} confirmHost  확인 줄을 붙일 곳
+   */
+  function guardedToggle(f, selected, confirmHost, onChange) {
+    const sw = el('button', { class: 'switch', role: 'switch', 'aria-checked': String(selected.has(f.id)), disabled: !!f.fixed });
+    sw.title = f.fixed ? '이 항목은 항상 지워져요' : f.level === 1 ? '항상 가리는 항목이에요. 풀려면 확인이 한 번 더 필요해요' : '눌러서 가림 켜기/끄기';
+    const set = (on) => {
+      sw.setAttribute('aria-checked', String(on));
+      on ? selected.add(f.id) : selected.delete(f.id);
+      onChange && onChange(on);
+    };
+    sw.addEventListener('click', () => {
+      const turningOff = selected.has(f.id);
+      if (turningOff && f.level === 1) {
+        if (confirmHost.querySelector('.confirm')) return;
+        const box = el('div', { class: 'confirm', role: 'alert' }, [
+          el('span', { text: '유출되면 피해가 큰 정보예요. 정말 가리지 않고 보낼까요?' }),
+          el('button', { class: 'btn danger small', text: '풀기', onclick: () => (box.remove(), set(false)) }),
+          el('button', { class: 'btn secondary small', text: '그대로 가리기', onclick: () => box.remove() }),
+        ]);
+        confirmHost.appendChild(box);
+        box.querySelector('.secondary').focus();
+        return;
+      }
+      set(!turningOff);
+    });
+    return sw;
+  }
+
   const initialSelection = (findings) => new Set(findings.filter((f) => f.level !== 3).map((f) => f.id));
 
   /**
@@ -161,7 +201,7 @@
     const row = el('div', { class: 'row' });
     const to = el('span', { class: 'to' });
     const refresh = () => {
-      const on = f.level === 1 || selected.has(f.id);
+      const on = selected.has(f.id);
       row.classList.toggle('off', !on);
       to.textContent = on ? `→ ${placeholderOf(f)}` : '· 그대로 보냄';
     };
@@ -171,8 +211,7 @@
       el('div', { class: 'why', text: `이유: ${f.reason || f.label}` }),
       f.where ? el('div', { class: 'meta' }, [el('span', { class: 'where', text: `${f.label} · ${f.where}` })]) : null,
     ]);
-    const sw = toggle(f.level === 1 || selected.has(f.id), f.level === 1, (on) => {
-      on ? selected.add(f.id) : selected.delete(f.id);
+    const sw = guardedToggle(f, selected, col, () => {
       refresh();
       onChange && onChange();
     });
@@ -280,7 +319,7 @@
    * @param {(index:number, selected:Set<string>) => Promise<string|null>} renderPreview  가린 사진 미리보기 URL
    * @returns {Promise<{action:'mask'|'cancel', selections:Array<Set<string>>, include:Set<number>}>}
    */
-  function showFileReview(entries, renderPreview) {
+  function showFileReview(entries, renderPreview, opts = {}) {
     return new Promise((resolve) => {
       const selections = entries.map((e) => initialSelection(e.findings || []));
       const include = new Set();
@@ -315,17 +354,27 @@
             viewBtn.textContent = showingOriginal ? '가린 사진 보기' : '원본 보기';
             which.textContent = showingOriginal ? '원본 (보내지 않아요)' : 'AI에 보낼 사진 (검은 박스 + 자리표시)';
           });
-          const list = el('div', { class: 'list' }, [el('h4', { text: visible.length ? `가려진 항목 ${visible.length}건` : '사진 속 개인정보 없음' })]);
+          const list = el('div', { class: 'list' }, [el('h4', { text: visible.length ? `찾은 항목 ${visible.length}건` : '사진 속 개인정보 없음' })]);
           for (const f of visible) {
             const label = el('div', { class: 'label' }, [el('b', { text: f.label.split(' · ')[0] }), el('span', { text: `${displayValue(f)} → ${tagOf(f)}` })]);
-            const sw = toggle(f.level === 1 || sel.has(f.id), f.level === 1, (on) => {
-              on ? sel.add(f.id) : sel.delete(f.id);
-              rerender();
-            });
-            list.appendChild(el('div', { class: 'mini', title: f.reason || '' }, [badge(f, true), label, sw]));
+            const wrap = el('div', {});
+            const sw = guardedToggle(f, sel, wrap, () => rerender());
+            wrap.appendChild(el('div', { class: 'mini', title: f.reason || '' }, [badge(f, true), label, sw]));
+            list.appendChild(wrap);
           }
           children.push(el('div', { class: 'img' }, [el('div', { class: 'preview' }, [img, which]), list]));
-          children.push(el('div', { class: 'chips' }, [viewBtn, hadGps ? el('span', { class: 'btn accent small', text: 'GPS·사진 정보를 지웠어요' }) : null]));
+          // 위치 정보(GPS): 가리기 권장 — 토글을 끄면 지우지 않고 보낼 수 있다
+          const gpsF = (e.findings || []).find((f) => f.type === 'GPS' || f.type === 'EXIF');
+          let gpsChip = null;
+          if (gpsF) {
+            gpsChip = el('span', { class: 'btn accent small' });
+            const paint = () => (gpsChip.textContent = sel.has(gpsF.id) ? (gpsF.type === 'GPS' ? 'GPS를 지웠어요' : '사진 정보를 지웠어요') : 'GPS를 지우지 않아요');
+            const gsw = guardedToggle(gpsF, sel, list, () => paint());
+            gsw.title = gpsF.reason;
+            paint();
+            gpsChip = el('span', { class: 'mini' }, [gsw, gpsChip]);
+          }
+          children.push(el('div', { class: 'chips' }, [viewBtn, gpsChip]));
           rerender();
         } else if (visible.length) {
           for (const f of visible) children.push(itemRow(f, sel, tagOf, null).row);
@@ -342,11 +391,55 @@
 
       modal({
         title: allImages ? '이미지 검문 (OCR)' : '파일 검문',
-        count: total ? `${total}건 발견` : '확인 완료',
+        count: (total ? `${total}건 발견` : '확인 완료') + (opts.elapsedMs ? ` · 완료 ${(opts.elapsedMs / 1000).toFixed(1)}초` : ''),
         bodyChildren: blocks,
         primaryLabel: allImages ? '가린 사진으로 올리기' : '가린 파일로 올리기',
         onDone: (action) => resolve({ action, selections, include }),
       });
+    });
+  }
+
+  /**
+   * 글자 읽기 실패 알림 (PPT 4쪽 ④) — 사진 OCR이 실패했을 때 조용히 넘어가지 않는다.
+   * @param {string[]} names  실패한 사진 이름
+   * @returns {Promise<'retry'|'send'|'cancel'>}
+   */
+  function showOcrFailure(names) {
+    return new Promise((resolve) => {
+      const { shadow, close } = mount();
+      let finished = false;
+      const done = (v) => {
+        if (finished) return;
+        finished = true;
+        close();
+        resolve(v);
+      };
+      const retry = el('button', { class: 'btn primary', text: '다시 시도', onclick: () => done('retry') });
+      const card = el('div', { class: 'card', role: 'alertdialog', 'aria-label': '글자 읽기 실패' }, [
+        el('div', { class: 'head' }, [el('h2', { text: '글자 읽기 실패' }), el('span', { class: 'count', text: `사진 ${names.length}장` })]),
+        el('div', { class: 'body' }, [
+          el('div', { class: 'fail' }, [
+            el('strong', { text: '글자를 읽지 못했어요 — 사진을 검사하지 못했어요. 그래도 보낼까요?' }),
+            el('span', { text: names.join(', ') }),
+          ]),
+          el('p', { class: 'note', text: '다시 시도해도 안 되면, 사진 속에 개인정보가 없는지 직접 확인한 뒤 보내세요. 그대로 보내도 위치 정보(GPS)는 지워요.' }),
+        ]),
+        el('div', { class: 'foot' }, [
+          el('div', { class: 'actions' }, [
+            el('span', { class: 'safe', text: '' }),
+            el('button', { class: 'btn secondary', text: '취소', onclick: () => done('cancel') }),
+            el('button', { class: 'btn danger', text: '그래도 보내기', onclick: () => done('send') }),
+            retry,
+          ]),
+          el('div', { class: 'caption', text: 'Enter = 다시 시도 · Esc = 취소' }),
+        ]),
+      ]);
+      const backdrop = el('div', { class: 'backdrop' }, [card]);
+      backdrop.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape') (e.preventDefault(), e.stopPropagation(), done('cancel'));
+      });
+      shadow.appendChild(backdrop);
+      retry.focus();
     });
   }
 
@@ -394,5 +487,5 @@
     }
   }
 
-  root.AIGateUI = { showTextReview, showFileReview, showLoading, showBanner, hideBanner };
+  root.AIGateUI = { showTextReview, showFileReview, showOcrFailure, showLoading, showBanner, hideBanner };
 })(globalThis);

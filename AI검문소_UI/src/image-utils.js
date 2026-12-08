@@ -55,6 +55,55 @@
     });
   }
 
+  /**
+   * OCR 전에 사진을 다듬는다 (2주차 계획: 로드 → 회전 보정 → 전처리)
+   *  - 회전 보정: createImageBitmap이 사진의 방향 정보(EXIF Orientation)대로 돌려서 그린다.
+   *    가린 사진을 만들 때(renderImage)도 같은 방식으로 그리므로 OCR 좌표와 딱 맞는다.
+   *  - 크기 보정: 너무 큰 사진은 줄이고(속도), 작은 사진은 키운다(작은 글씨 인식).
+   *  - 흑백 + 대비: 밝기를 2~98% 범위로 늘려 흐린 글씨를 또렷하게 한다.
+   * @returns {{dataUrl:string, scale:number}}  scale: OCR 이미지 크기 / 원래 크기
+   */
+  async function prepareForOcr(file) {
+    const bitmap = await createImageBitmap(file); // 방향 정보 반영
+    const longSide = Math.max(bitmap.width, bitmap.height);
+    const scale = longSide > 2400 ? 2400 / longSide : longSide < 1000 ? 2 : 1;
+    const w = Math.round(bitmap.width * scale);
+    const h = Math.round(bitmap.height * scale);
+    const canvas = document.createElement('canvas');
+    canvas.width = w;
+    canvas.height = h;
+    const ctx = canvas.getContext('2d', { willReadFrequently: true });
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(bitmap, 0, 0, w, h);
+    const img = ctx.getImageData(0, 0, w, h);
+    const px = img.data;
+    const hist = new Uint32Array(256);
+    for (let i = 0; i < px.length; i += 4) {
+      const lum = (px[i] * 299 + px[i + 1] * 587 + px[i + 2] * 114) / 1000;
+      px[i] = lum; // 흑백
+      hist[lum | 0]++;
+    }
+    const total = w * h;
+    let lo = 0;
+    let hi = 255;
+    for (let acc = 0; lo < 255 && (acc += hist[lo]) < total * 0.02; lo++);
+    for (let acc = 0; hi > 0 && (acc += hist[hi]) < total * 0.02; hi--);
+    const range = Math.max(1, hi - lo);
+    for (let i = 0; i < px.length; i += 4) {
+      const v = Math.max(0, Math.min(255, ((px[i] - lo) * 255) / range)); // 대비 늘리기
+      px[i] = px[i + 1] = px[i + 2] = v;
+    }
+    ctx.putImageData(img, 0, 0);
+    return { dataUrl: canvas.toDataURL('image/png'), scale };
+  }
+
+  /** OCR 결과 좌표를 원래 사진 크기로 되돌린다 */
+  function unscaleLines(lines, scale) {
+    if (scale === 1) return lines;
+    const s = (b) => ({ x0: b.x0 / scale, y0: b.y0 / scale, x1: b.x1 / scale, y1: b.y1 / scale });
+    return lines.map((l) => ({ ...l, bbox: l.bbox && s(l.bbox), words: l.words.map((w) => ({ ...w, bbox: s(w.bbox) })) }));
+  }
+
   /** OCR 요청. 확장 프로그램의 오프스크린 문서에서 Tesseract.js로 실행한다. */
   async function ocrScan(dataUrl) {
     try {
@@ -73,13 +122,20 @@
     const D = root.AIGateDetector;
     const exif = await readExifInfo(file);
     const dataUrl = await fileToDataUrl(file);
-    const ocr = await ocrScan(dataUrl);
+    let ocr;
+    try {
+      const prepared = await prepareForOcr(file);
+      ocr = await ocrScan(prepared.dataUrl);
+      if (ocr.available) ocr.lines = unscaleLines(ocr.lines, prepared.scale);
+    } catch (e) {
+      ocr = { available: false, error: String(e) };
+    }
 
     const findings = [];
     if (exif.hasGps) {
-      findings.push({ id: 'gps', type: 'GPS', label: '촬영 위치(GPS)', level: D.LEVEL.REQUIRED, value: file.name || '사진', reason: '사진을 찍은 장소(집·회사 등)가 그대로 드러나요', boxes: [] });
+      findings.push({ id: 'gps', type: 'GPS', label: '촬영 위치(GPS)', level: D.LEVEL.RECOMMENDED, value: file.name || '사진', reason: '사진을 찍은 장소(집·회사 등)가 그대로 드러나요', boxes: [] });
     } else if (exif.hasExif) {
-      findings.push({ id: 'exif', type: 'EXIF', label: '사진 숨은 정보(EXIF)', level: D.LEVEL.REQUIRED, value: file.name || '사진', reason: '촬영 기기·시간 같은 정보가 들어 있어요. 다시 저장하면서 지워요', boxes: [] });
+      findings.push({ id: 'exif', type: 'EXIF', label: '사진 숨은 정보(EXIF)', level: D.LEVEL.RECOMMENDED, value: file.name || '사진', reason: '촬영 기기·시간 같은 정보가 들어 있어요. 다시 저장하면서 지워요', boxes: [] });
     }
     if (ocr.available) {
       const found = D.detectInTokens(D.tokensFromOcrLines(ocr.lines), detectorOptions);
@@ -92,7 +148,7 @@
 
   /**
    * 고른 항목을 자리표시로 덮고, 다시 저장해 메타데이터(EXIF·GPS)를 지운 사진을 만든다.
-   * 반드시 가림(1등급) 항목은 선택과 상관없이 덮는다.
+   * 고른(selectedIds) 항목만 덮는다. 항상 가림 항목도 사용자가 확인 후 풀었다면 덮지 않는다.
    * @param {File} file
    * @param {Array} findings  analyzeImage().findings
    * @param {Iterable<string>} selectedIds
@@ -110,7 +166,7 @@
 
     for (const f of findings) {
       if (!f.boxes || !f.boxes.length) continue;
-      if (f.level !== D.LEVEL.REQUIRED && !selected.has(f.id)) continue;
+      if (!selected.has(f.id)) continue;
       const label = D.placeholderFor(f.type, f.value, map);
       for (const b of f.boxes) root.AIGateDraw.drawPlaceholder(ctx, b, label);
     }
@@ -122,5 +178,5 @@
     return new File([blob], name, { type });
   }
 
-  root.AIGateImage = { readExifInfo, fileToDataUrl, analyzeImage, renderImage };
+  root.AIGateImage = { readExifInfo, fileToDataUrl, prepareForOcr, analyzeImage, renderImage };
 })(globalThis);

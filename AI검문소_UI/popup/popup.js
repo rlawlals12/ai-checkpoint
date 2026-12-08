@@ -9,13 +9,6 @@ const SITE_NAMES = {
   'chatgpt.com': 'ChatGPT',
   'chat.openai.com': 'ChatGPT',
   'claude.ai': 'Claude',
-  'gemini.google.com': 'Gemini',
-  'perplexity.ai': 'Perplexity',
-  'www.perplexity.ai': 'Perplexity',
-  'copilot.microsoft.com': 'Copilot',
-  'wrtn.ai': '뤼튼',
-  'www.wrtn.ai': '뤼튼',
-  'clova-x.naver.com': '클로바X',
 };
 
 let enabled = true;
@@ -36,7 +29,7 @@ function renderStatus() {
     $('statusSub').textContent = '이 사이트에서 검문소가 켜져 있어요';
   } else {
     $('statusTitle').textContent = '대기 중';
-    $('statusSub').textContent = 'AI 사이트에 들어가면 자동으로 보호해요';
+    $('statusSub').textContent = 'ChatGPT·Claude에 들어가면 자동으로 보호해요';
   }
 }
 

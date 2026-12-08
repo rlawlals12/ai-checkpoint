@@ -60,10 +60,10 @@ function showFileResult(label, text, imgUrl) {
 $('openImage').addEventListener('click', async () => {
   const entry = { file: imageFile, kind: 'image', supported: true, findings: window.PREVIEW_DATA.imageFindings, notes: [], previewUrl: window.PREVIEW_IMAGE };
   const renderPreview = async (_i, sel) => URL.createObjectURL(await IMG.renderImage(imageFile, entry.findings, sel, { ...map }));
-  const { action, selections } = await UI.showFileReview([entry], renderPreview);
+  const { action, selections } = await UI.showFileReview([entry], renderPreview, { elapsedMs: window.PREVIEW_DATA.ocrMs });
   if (action === 'cancel') return showFileResult('결과', '올리지 않았어요 (취소)');
   const out = await IMG.renderImage(imageFile, entry.findings, selections[0], map);
-  const chosen = entry.findings.filter((f) => f.level === 1 || selections[0].has(f.id));
+  const chosen = entry.findings.filter((f) => selections[0].has(f.id));
   showFileResult('AI에 올라갈 사진 (GPS·사진 정보 삭제됨)', `가린 항목 ${chosen.length}건: ${chosen.map((f) => f.label.split(' · ')[0]).join(', ')}`, URL.createObjectURL(out));
 });
 
@@ -80,7 +80,7 @@ $('openFiles').addEventListener('click', async () => {
   ];
   const { action, selections, include } = await UI.showFileReview(entries, async () => null);
   if (action === 'cancel') return showFileResult('결과', '올리지 않았어요 (취소)');
-  const chosen = entries[0].findings.filter((f) => f.level === 1 || selections[0].has(f.id));
+  const chosen = entries[0].findings.filter((f) => selections[0].has(f.id));
   showFileResult(
     '실제 확장이라면',
     `샘플_이력서_검문소.docx — ${chosen.length}건을 가리고 원래 Word 형식 그대로 올려요.\n` +
@@ -105,6 +105,12 @@ $('showBanner').addEventListener('click', () => {
     '보호 꺼짐 — ChatGPT에서 입력창을 찾지 못해 검사하지 못하고 있어요',
     '사이트 화면 구조가 바뀌어 AI 검문소가 입력창을 찾지 못한 상태예요. 이대로 보내면 개인정보 검사 없이 전송될 수 있어요. 새로고침해 보고, 계속되면 보내기 전에 직접 개인정보를 확인하세요.'
   );
+});
+
+$('showOcrFail').addEventListener('click', async () => {
+  const choice = await UI.showOcrFailure(['흐린_영수증.jpg']);
+  const text = { retry: '다시 시도 → 실제 확장은 그 사진만 다시 읽어요', send: '그래도 보내기 → 글자 검사 없이 보내요 (GPS는 지워요)', cancel: '취소 → 올리지 않아요' }[choice];
+  $('answer').textContent = `글자 읽기 실패 알림에서 고른 것: ${text}`;
 });
 
 // 실제 확장(src/content.js)의 복원 방식과 같다: 글자만 바꾸고, 복원한 부분은 CSS Highlight로 밑줄
@@ -161,7 +167,10 @@ function paintAnswer() {
 
 $('getAnswer').addEventListener('click', () => {
   // ①에서 보낸 게 없으면 샘플 글을 모두 가린 것으로 친다
-  if (!Object.keys(map).length) map = D.mask(SAMPLE_TEXT, D.detect(SAMPLE_TEXT)).map;
+  if (!Object.keys(map).length) {
+    const f = D.detect(SAMPLE_TEXT);
+    map = D.mask(SAMPLE_TEXT, f, f.map((x) => x.id)).map; // 이름(경고)도 켠 것으로 친다
+  }
   const name = Object.keys(map).find((k) => k.startsWith('[이름')) || '[이름1]';
   const phone = Object.keys(map).find((k) => k.startsWith('[전화')) || '[전화1]';
   maskedText = `안녕하세요 ${name}님, 계약서를 검토했어요. 동거인은 서명 의무가 없고, 연락처 ${phone}로 집주인에게 계좌 명의를 꼭 확인해 보세요.`;

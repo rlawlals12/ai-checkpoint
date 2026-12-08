@@ -26,18 +26,22 @@
     RRN: { label: '주민등록번호', tag: '주민번호', level: LEVEL.REQUIRED, reason: '평생 바꾸기 어려운 고유식별정보예요' },
     DRIVER: { label: '운전면허번호', tag: '면허번호', level: LEVEL.REQUIRED, reason: '법으로 특히 보호하는 고유식별정보예요' },
     PASSPORT: { label: '여권번호', tag: '여권번호', level: LEVEL.REQUIRED, reason: '법으로 특히 보호하는 고유식별정보예요' },
-    CARD: { label: '카드번호', tag: '카드', level: LEVEL.RECOMMENDED, reason: '결제 정보라 노출되면 부정 사용될 수 있어요' },
+    CARD: { label: '카드번호', tag: '카드', level: LEVEL.REQUIRED, reason: '결제 정보라 노출되면 부정 사용될 수 있어요' },
     PHONE: { label: '전화번호', tag: '전화', level: LEVEL.RECOMMENDED, reason: '본인을 특정하거나 직접 연락할 수 있는 정보예요' },
     EMAIL: { label: '이메일', tag: '이메일', level: LEVEL.RECOMMENDED, reason: '계정 아이디나 연락처로 쓰여 본인을 특정할 수 있어요' },
-    ACCOUNT: { label: '계좌번호', tag: '계좌', level: LEVEL.RECOMMENDED, reason: '은행 관련 단어 옆의 숫자라 계좌번호로 보여요' },
+    ACCOUNT: { label: '계좌번호', tag: '계좌', level: LEVEL.REQUIRED, reason: '은행 관련 단어 옆의 숫자라 계좌번호로 보여요. 금융 정보라 항상 가려요' },
     ADDRESS: { label: '주소', tag: '주소', level: LEVEL.RECOMMENDED, reason: '사는 곳이나 일하는 곳을 알 수 있어요' },
     CUSTOM: { label: '등록한 정보', tag: '보호', level: LEVEL.RECOMMENDED, reason: '내가 지키도록 등록한 단어예요' },
-    NAME: { label: '이름(추정)', tag: '이름', level: LEVEL.WARN, reason: '이름만으로는 누구인지 알기 어려워 안내만 해요' },
+    NAME: { label: '이름(추정)', tag: '이름', level: LEVEL.WARN, reason: '사람 이름일 수 있어요 · 가리려면 직접 켜세요' },
     HEALTH: { label: '건강 정보', tag: '건강', level: LEVEL.WARN, reason: '민감정보라 꼭 필요한지 한 번 더 확인해 보세요' },
   };
 
-  /** 이름이 다른 개인정보와 함께 나오면 가리기 권장으로 올린다 */
-  const NAME_WITH_OTHERS = { level: LEVEL.RECOMMENDED, reason: '다른 개인정보와 함께 있어 누구인지 알 수 있어요' };
+  /**
+   * 이름이 다른 개인정보와 함께 나오면 이유 문구만 바꾼다.
+   * 2주차 결정(PPT 3쪽): 이름 후보는 '경고만' 단계 — 표시만 하고, 가리려면 사용자가 직접 켠다.
+   * (W3 문맥 탐지가 들어가면 단계를 다시 정한다)
+   */
+  const NAME_WITH_OTHERS = { level: LEVEL.WARN, reason: '다른 개인정보와 함께 있어 누구인지 알 수 있어요 · 가리려면 직접 켜세요' };
 
   const PRIORITY = ['SECRET', 'RRN', 'DRIVER', 'PASSPORT', 'CARD', 'PHONE', 'EMAIL', 'ACCOUNT', 'ADDRESS', 'CUSTOM', 'NAME', 'HEALTH'];
 
@@ -316,7 +320,7 @@
 
   /**
    * 선택한 탐지 결과를 자리표시로 바꾼다. 같은 값은 같은 자리표시를 쓴다.
-   * selectedIds를 주면 그 항목만 가린다(경고 등급도 사용자가 골랐으면 가림). 반드시 가림(1등급)은 항상 가린다.
+   * selectedIds를 주면 그 항목만 가린다. 항상 가림(1등급)도 사용자가 확인 후 풀었다면 가리지 않는다.
    * selectedIds를 생략하면 1·2등급을 가린다.
    * @param {string} text
    * @param {Array} findings  detect() 결과
@@ -327,7 +331,7 @@
   function mask(text, findings, selectedIds, existingMap = {}) {
     const selected = selectedIds ? new Set(selectedIds) : null;
     const targets = findings
-      .filter((f) => f.level === LEVEL.REQUIRED || (selected ? selected.has(f.id) : f.level !== LEVEL.WARN))
+      .filter((f) => (selected ? selected.has(f.id) : f.level !== LEVEL.WARN))
       .sort((a, b) => a.start - b.start);
 
     const map = { ...existingMap };
