@@ -11,5 +11,8 @@ export default defineConfig({
     description: 'ChatGPT·Claude에 보내기 전에 개인정보를 검사하는 확장 프로그램',
     permissions: ['storage', 'offscreen', 'activeTab'],
     action: { default_title: 'AI 검문소' },
+    content_security_policy: {
+      extension_pages: "script-src 'self' 'wasm-unsafe-eval'; object-src 'self'",
+    },
   },
 });
