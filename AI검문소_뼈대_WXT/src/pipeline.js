@@ -45,10 +45,13 @@ export function startPipeline() {
   }
 
   startCollector(adapter, (payload) => {
-    if (!state.enabled) return;
-    if (payload.kind === 'text') checkText(payload);
-    else checkFiles(payload);
-  });
+  if (!state.enabled) {
+    if (payload.kind === 'text') resend(adapter, payload.editor);
+    return;
+  }
+  if (payload.kind === 'text') checkText(payload);
+  else checkFiles(payload);
+});
 
   // ⑦ 복원, ⑧ 감시 (화면이 준비된 뒤)
   const ready = () => {
