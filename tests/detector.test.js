@@ -225,3 +225,28 @@ test('OCR 조각 위치 계산은 정규화 후에도 그대로', () => {
   assert.equal(f[0].type, 'PHONE');
   assert.equal(f[0].boxes[0].x1, 100);
 });
+
+// ── 검증 강화 (PR 3)
+test('달마다 다른 마지막 날을 확인 (2월 31일·4월 31일은 주민번호 아님)', () => {
+  assert.ok(!types('900231-1234567').some((t) => t.startsWith('RRN')));
+  assert.ok(!types('900431-1234567').some((t) => t.startsWith('RRN')));
+  assert.deepEqual(types('900430-1234567'), ['RRN:900430-1234567']);
+});
+test('윤년: 2000년 2월 29일은 있고, 1900년 2월 29일은 없음', () => {
+  assert.ok(D._internal.isValidBirth('00', '02', '29', '3'));
+  assert.ok(!D._internal.isValidBirth('00', '02', '29', '1'));
+  assert.ok(D._internal.isLeapYear(2024) && !D._internal.isLeapYear(2100));
+});
+test('아직 오지 않은 생년월일(미래)은 주민번호 아님', () => {
+  const now = new Date(2026, 11, 11);
+  assert.ok(!D._internal.isValidBirth('30', '01', '01', '3', now)); // 2030년생
+  assert.ok(D._internal.isValidBirth('20', '01', '01', '3', now)); // 2020년생
+  assert.ok(!types('990101-3234567').some((t) => t.startsWith('RRN'))); // 2099년생
+});
+test('운전면허 지역 코드(11~28)가 아니면 제외', () => {
+  assert.deepEqual(types('면허 11-23-456789-01'), ['DRIVER:11-23-456789-01']);
+  assert.ok(!types('99-23-456789-01').some((t) => t.startsWith('DRIVER')));
+});
+test('같은 숫자만 반복되는 번호는 카드번호 아님', () => {
+  assert.ok(!types('0000 0000 0000 0000').some((t) => t.startsWith('CARD')));
+});
