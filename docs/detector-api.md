@@ -6,8 +6,7 @@
 가져오기
 
 ```js
-import * as D from './detector.js'
-import { judge } from './policy.js'
+import { AIGateDetector as D } from './detector.js'; // 또는 import D from './detector.js'
 ```
 
 ## 공통 약속
@@ -19,7 +18,7 @@ import { judge } from './policy.js'
    map은 탭 메모리에만 두고 저장하지 않는다.
 4. 탐지기는 화면(DOM)·네트워크를 쓰지 않는다. Node(Vitest)에서도 그대로 돌아간다.
 
-## 상수 (policy.js)
+## 상수
 
 ### `LEVEL`
 | 이름 | 값 | 화면 표시 | 처음 체크 상태 |
@@ -63,9 +62,9 @@ import { judge } from './policy.js'
 | --- | --- | --- |
 | `id` | string | 이번 결과 안에서만 유일 (`'f0'`, `'f1'`…). 선택 상태를 주고받을 때 쓴다 |
 | `type` | string | `TYPES`의 코드 |
-| `label` | string | 화면 표시용 이름. 비밀키는 `'비밀키·비밀번호 · GitHub 토큰'`처럼 종류가 붙음 (policy.js의 judge가 붙임 · detect 결과에는 없음)| 
-| `level` | 1·2·3 | `LEVEL` 값 (policy.js의 judge가 붙임 · detect 결과에는 없음)| 
-| `reason` | string | 가린 이유 한 줄 (policy.js의 judge가 붙임 · detect 결과에는 없음)| 
+| `label` | string | 화면 표시용 이름. 비밀키는 `'비밀키·비밀번호 · GitHub 토큰'`처럼 종류가 붙음 |
+| `level` | 1·2·3 | `LEVEL` 값 |
+| `reason` | string | 가린 이유 한 줄 |
 | `start`, `end` | number | 원문 위치 (`end`는 포함 안 함) |
 | `value` | string | 찾은 원래 값 |
 | `confidence` | `'high'`·`'medium'`·`'low'` | 확신도 |
@@ -73,11 +72,20 @@ import { judge } from './policy.js'
 
 ```js
 D.detect('연락처 010-1234-5678');
-// [{ id:'f0', type:'PHONE', start:4, end:17, value:'010-1234-5678', confidence:'high' }]
-// label·level·reason은 policy.judge()를 거치면 붙는다
+// [{ id:'f0', type:'PHONE', label:'전화번호', level:2, reason:'…', start:4, end:17, value:'010-1234-5678', confidence:'high' }]
 ```
 
-### `defaultSelected(findings) → string[]` (policy.js)
+### `normalize(text) → { text, index }`
+`detect()`가 안에서 먼저 쓰는 정규화. 따로 부를 일은 거의 없다 (시험·디버깅용).
+
+- 전각 영문·숫자·기호(`０１０`, `＠`) → 반각, 여러 가지 대시(`–` `—` `−`) → `-`
+- 숫자 사이 하이픈 앞뒤 공백 제거 (`010 - 1234` → `010-1234`)
+- 보이지 않는 글자(폭 0 공백 등) 삭제, 특수 공백 → 띄어쓰기
+- `index[i]` = 바뀐 글 i번째 글자의 원문 위치, `index[text.length]` = 원문 길이
+
+`detect()` 결과의 `start`·`end`·`value`는 **원문 기준**이다. (`０１０-１２３４-５６７８`을 찾으면 `value`도 전각 그대로)
+
+### `defaultSelected(findings) → string[]`
 검문 화면에서 처음에 체크해 둘 `id` 목록 (경고만 단계는 빠짐).
 
 ### `mask(text, findings, selectedIds?, existingMap?) → { masked, map }`
@@ -88,7 +96,7 @@ D.detect('연락처 010-1234-5678');
 - 돌려주는 `map`은 `existingMap`을 복사해 늘린 **새 객체**다. (인자를 직접 바꾸지 않음)
 
 ```js
-const f = judge(D.detect('010-1234-5678'));
+const f = D.detect('010-1234-5678');
 D.mask('010-1234-5678', f, null, { '[전화1]': '010-0000-0000' });
 // { masked: '[전화2]', map: { '[전화1]': '010-0000-0000', '[전화2]': '010-1234-5678' } }
 ```
@@ -118,7 +126,7 @@ Tesseract 결과(`[{ words:[{ text, bbox }] }]`)를 `detectInTokens`용 조각�
 
 | PR | 바뀌는 것 | 다른 파트 영향 |
 | --- | --- | --- |
-| 2 정규화 | 전각·긴 하이픈·하이픈 주변 공백도 찾음 | 없음 (위치는 원문 기준 유지) |
+| 2 정규화 ✅ | 전각·긴 하이픈·하이픈 주변 공백·보이지 않는 글자도 찾음 | 없음 (위치는 원문 기준 유지) |
 | 3 검증 강화 | 날짜 확인 정확해짐 | 없음 |
 | 4 위험도 S×C | `Finding`에 `score`, `S`, `C` **추가**. `level`이 점수로 정해짐 | 화면에서 점수 근거 표시 가능 (기존 필드는 유지) |
 | 5 문맥 가중 | `C` 값이 주변 단어로 바뀜 | 없음 |

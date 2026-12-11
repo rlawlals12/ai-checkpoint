@@ -235,6 +235,66 @@
   ];
 
   // ---------------------------------------------------------------------------
+  // 정규화 (탐지 5단계 중 1단계)
+  // ---------------------------------------------------------------------------
+
+  // 여러 가지 가로줄(하이픈·대시·빼기)을 '-' 하나로 통일한다
+  const DASHES = /[‐‑‒–—―−﹘﹣]/;
+  // 화면에 안 보이는 글자(폭 0 공백 등)는 지운다: "010​1234-5678" 같은 우회 방지
+  const INVISIBLE = /[​‌‍⁠﻿­]/;
+  // 특수 공백(줄바꿈 없는 공백, 전각 공백 등)은 보통 띄어쓰기로
+  const SPACES = /[  -   　]/;
+
+  /**
+   * 탐지하기 쉬운 글로 바꾸고, 바뀐 글의 각 글자가 원문 몇 번째 글자였는지 함께 돌려준다.
+   * - 전각 영문·숫자·기호(０１０, ＠) → 반각
+   * - 여러 가지 대시(– — − 등) → '-'
+   * - 숫자 사이 하이픈 앞뒤 공백 제거: "010 - 1234" → "010-1234"
+   * - 보이지 않는 글자 삭제, 특수 공백 → ' '
+   * 글자 수가 줄어들 수 있으므로 위치는 반드시 index로 원문 위치로 되돌려 쓴다.
+   * @param {string} text
+   * @returns {{text:string, index:number[]}}  index[i] = 바뀐 글 i번째 글자의 원문 위치 (index[길이] = 원문 길이)
+   */
+  function normalize(text) {
+    const chars = [];
+    const index = [];
+    for (let i = 0; i < text.length; i++) {
+      let ch = text[i];
+      const code = ch.charCodeAt(0);
+      if (INVISIBLE.test(ch)) continue;
+      if (code >= 0xff01 && code <= 0xff5e) ch = String.fromCharCode(code - 0xfee0);
+      else if (DASHES.test(ch)) ch = '-';
+      else if (SPACES.test(ch)) ch = ' ';
+      chars.push(ch);
+      index.push(i);
+    }
+
+    // 숫자 사이의 '-' 앞뒤 공백(줄바꿈 제외)을 지운다
+    const isDigit = (c) => c >= '0' && c <= '9';
+    const drop = new Array(chars.length).fill(false);
+    for (let i = 0; i < chars.length; i++) {
+      if (chars[i] !== '-') continue;
+      let a = i - 1;
+      while (a >= 0 && (chars[a] === ' ' || chars[a] === '\t')) a--;
+      let b = i + 1;
+      while (b < chars.length && (chars[b] === ' ' || chars[b] === '\t')) b++;
+      if (a < 0 || b >= chars.length || !isDigit(chars[a]) || !isDigit(chars[b])) continue;
+      for (let k = a + 1; k < i; k++) drop[k] = true;
+      for (let k = i + 1; k < b; k++) drop[k] = true;
+    }
+
+    let out = '';
+    const outIndex = [];
+    for (let i = 0; i < chars.length; i++) {
+      if (drop[i]) continue;
+      out += chars[i];
+      outIndex.push(index[i]);
+    }
+    outIndex.push(text.length);
+    return { text: out, index: outIndex };
+  }
+
+  // ---------------------------------------------------------------------------
   // 탐지
   // ---------------------------------------------------------------------------
 
@@ -247,31 +307,38 @@
   function detect(text, options = {}) {
     if (!text) return [];
     const candidates = [];
+    // 규칙은 정규화한 글(norm)에서 돌리고, 찾은 위치는 원문 위치로 되돌린다
+    const { text: norm, index } = normalize(text);
+    const add = (type, nStart, nEnd, extra) => {
+      const start = index[nStart];
+      const end = index[nEnd - 1] + 1;
+      candidates.push({ type, start, end, value: text.slice(start, end), ...extra });
+    };
 
     for (const rule of RULES) {
       rule.regex.lastIndex = 0;
       let m;
-      while ((m = rule.regex.exec(text)) !== null) {
+      while ((m = rule.regex.exec(norm)) !== null) {
         if (m[0].length === 0) {
           rule.regex.lastIndex++;
           continue;
         }
-        const ok = rule.accept(m, text);
+        const ok = rule.accept(m, norm);
         if (!ok) continue;
         const value = rule.group ? m[rule.group] : m[0];
         const start = rule.group ? m.index + m[0].indexOf(value) : m.index;
-        candidates.push({ type: rule.type, start, end: start + value.length, value, confidence: ok.confidence, kind: ok.kind });
+        add(rule.type, start, start + value.length, { confidence: ok.confidence, kind: ok.kind });
       }
     }
 
-    // 사용자 등록 단어
+    // 사용자 등록 단어 (등록한 단어도 같은 방식으로 정규화해서 찾는다)
     for (const word of options.customWords || []) {
-      const w = word.trim();
+      const w = normalize(word.trim()).text;
       if (!w) continue;
       const re = new RegExp(escapeRegExp(w), 'g');
       let m;
-      while ((m = re.exec(text)) !== null) {
-        candidates.push({ type: 'CUSTOM', start: m.index, end: m.index + w.length, value: w, confidence: 'high' });
+      while ((m = re.exec(norm)) !== null) {
+        add('CUSTOM', m.index, m.index + w.length, { confidence: 'high' });
       }
     }
 
@@ -466,7 +533,7 @@
     return text.replace(/\[[^\[\]\s]{1,10}?\d+\]/g, (ph) => (ph in map ? map[ph] : ph));
   }
 
-  const api = { LEVEL, TYPES, NAME_WITH_OTHERS, detect, mask, restore, defaultSelected, placeholderFor, detectInTokens, tokensFromOcrLines, looksLikeKoreanName, _internal: { luhnOk, rrnChecksumOk } };
+  const api = { LEVEL, TYPES, NAME_WITH_OTHERS, detect, normalize, mask, restore, defaultSelected, placeholderFor, detectInTokens, tokensFromOcrLines, looksLikeKoreanName, _internal: { luhnOk, rrnChecksumOk } };
 
   export const AIGateDetector = api;
   export default api;
