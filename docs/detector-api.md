@@ -137,7 +137,21 @@ D.mask('010-1234-5678', f, null, { '[전화1]': '010-0000-0000' });
 
 ### `restore(text, map) → string`
 글 속 자리표시를 원래 값으로 되돌린다. map에 없는 자리표시는 그대로 둔다.
-화면 복원(`content.js` 3번 구역)은 같은 자리표시 모양 `/\[[^\[\]\s]{1,10}?\d+\]/`를 쓴다.
+AI가 조금 바꿔 쓴 모양도 알아본다: `\[전화1\]`(마크다운 이스케이프), `［전화1］`(전각 괄호), `[전화 1]`(안쪽 띄어쓰기).
+
+### `findPlaceholders(text, map) → { start, end, placeholder, value }[]`
+글 속에서 map에 있는 자리표시를 모두 찾는다. `start`·`end`는 글에서 실제로 차지한 범위(역슬래시·띄어쓰기 포함),
+`placeholder`는 `[전화1]` 모양으로 맞춘 이름.
+
+### `planRestore(segments, map) → null | { masked, restored, maskedSpans, restoredSpans }[]`
+화면의 이웃한 글자 노드들(`segments`)에 걸친 자리표시까지 복원하는 계획을 세운다. DOM은 건드리지 않는다.
+자리표시가 시작한 조각에 원래 값 전체를 넣고, 뒤 조각에 걸쳐 있던 부분은 지운다.
+`content.js` 답변 복원(3번 구역)이 문단마다 이 함수를 쓴다.
+
+```js
+D.planRestore(['답변: [전', '화', '1]로'], { '[전화1]': '010-1234-5678' }).map((p) => p.restored);
+// ['답변: 010-1234-5678', '', '로']
+```
 
 ### `detectInTokens(tokens, options?) → (Finding & { boxes })[]`
 위치가 있는 글자 조각(OCR 단어, PDF 글자)을 이어 붙여 검사하고, 가릴 상자를 계산한다.
@@ -162,4 +176,4 @@ Tesseract 결과(`[{ words:[{ text, bbox }] }]`)를 `detectInTokens`용 조각�
 | 4 위험도 S×C ✅ | `Finding`에 `S`, `C`, `score`, `scoreText` **추가**. `level`이 점수로 정해짐. 여권번호는 '여권' 단어가 없으면 가리기 권장으로 내려감 | 화면에서 `scoreText`로 근거 표시 가능 (기존 필드는 유지) |
 | 5 문맥 가중 ✅ | `C` 값이 주변 단어로 바뀜, `contextWord`·`contextDir` 추가 | 없음 |
 | 6 치환 정확도 ✅ | 겉모양만 다른 같은 값은 같은 자리표시, 원문에 있는 자리표시 글자 번호는 건너뜀, `mask`·`placeholderFor` 번호 규칙 통일 | 없음 (`placeholderFor`에 선택 인자 추가) |
-| 7 복원 견고화 | `\[전화1\]`, `[전화 1]`, 쪼개진 자리표시도 복원 | **C와 협의** (`content.js` 수정) |
+| 7 복원 견고화 ✅ | `\[전화1\]`, `［전화1］`, `[전화 1]`, 여러 글자 노드로 나뉜 자리표시도 복원. `findPlaceholders`·`planRestore` 추가 | **C와 협의** (`content.js` 3번 구역 수정) |

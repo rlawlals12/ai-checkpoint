@@ -111,6 +111,7 @@ UI 부분만 보고 싶으면 `src/ui.js`(경고 창), `entrypoints/popup/`(팝�
 npm run build
 pip install playwright && playwright install chromium
 python3 tests/e2e_sites.py
+python3 tests/e2e_restore.py   # AI 답변 복원 (이스케이프·전각 괄호·나뉜 노드·스트리밍)
 python3 tests/e2e_demo.py all samples/*.jpg samples/*.docx samples/*.pptx samples/*.xlsx samples/*.pdf samples/*.txt
 ```
 
