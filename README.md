@@ -17,7 +17,8 @@ v0.4 완성본을 **WXT 구조로 옮긴 버전**입니다. 기능·화면(UI)�
 | `npm run dev` | 개발 모드. 확장이 켜진 크롬이 열리고, 코드를 저장하면 자동으로 다시 불러와요 |
 | `npm run build` | 배포용으로 묶기 → `.output/chrome-mv3/` |
 | `npm run zip` | 제출·공유용 zip → `.output/` 안에 생겨요 |
-| `npm test` | 탐지기 단위 시험 (Vitest, 36개) |
+| `npm test` | 탐지기 단위 시험 + 속도 시험 (Vitest) |
+| `npm run eval` | 합성 문장 약 1,200개로 정밀도·재현율·속도 평가 (`-- --out docs/eval-result.md`로 저장) |
 
 **크롬에 직접 올리기:** `npm run build` → `chrome://extensions` → **개발자 모드** 켜기 → **압축해제된 확장 프로그램을 로드합니다** → `.output/chrome-mv3` 폴더 선택.
 (이 폴더 자체가 아니라 빌드로 만들어진 `.output/chrome-mv3`를 골라야 해요.)
