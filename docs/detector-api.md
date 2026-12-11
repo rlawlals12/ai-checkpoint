@@ -59,6 +59,9 @@ import { AIGateDetector as D } from './detector.js'; // 또는 import D from './
 
 점수 6 이상 → 항상 가림 · 3~5 → 가리기 권장 · 2 이하 → 경고만. 그 뒤 `floor`보다 약하면 `floor`로 올린다.
 
+**문맥 가중:** 값 앞뒤 20자 안에 유형별 단서 단어(`연락처`, `주소`, `카드` 등)가 있으면 C 1 → 2,
+`주문`·`송장`·`일련`·`사업자` 같은 단어가 있으면 C − 1 (최소 1). 문맥만으로는 C가 3이 되지 않는다.
+
 - `levelFromScore(score) → 1·2·3`
 - `scoreOf(type, C) → { S, C, score, level }`
 
@@ -90,6 +93,8 @@ import { AIGateDetector as D } from './detector.js'; // 또는 import D from './
 | `scoreText` | string | 근거 한 줄 (예: `민감도 3 × 확신도 3 = 9 → 항상 가림`) |
 | `confidence` | `'high'`·`'medium'`·`'low'` | `C`의 예전 표기 (3·2·1). 새 코드는 `C`를 쓴다 |
 | `kind` | string? | 비밀키 세부 종류 (없을 수 있음) |
+| `contextWord` | string? | 확신도를 바꾼 주변 단어 (예: `'연락처'`, `'주문'`) |
+| `contextDir` | `'plus'`·`'minus'`? | 단어가 확신도를 올렸는지 내렸는지 |
 
 ```js
 D.detect('연락처 010-1234-5678');
@@ -151,6 +156,6 @@ Tesseract 결과(`[{ words:[{ text, bbox }] }]`)를 `detectInTokens`용 조각�
 | 2 정규화 ✅ | 전각·긴 하이픈·하이픈 주변 공백·보이지 않는 글자도 찾음 | 없음 (위치는 원문 기준 유지) |
 | 3 검증 강화 ✅ | 없는 날짜(2월 31일)·미래 생년월일·윤년, 면허 지역 코드(11~28), 같은 숫자 반복 카드번호를 걸러냄 | 없음 |
 | 4 위험도 S×C ✅ | `Finding`에 `S`, `C`, `score`, `scoreText` **추가**. `level`이 점수로 정해짐. 여권번호는 '여권' 단어가 없으면 가리기 권장으로 내려감 | 화면에서 `scoreText`로 근거 표시 가능 (기존 필드는 유지) |
-| 5 문맥 가중 | `C` 값이 주변 단어로 바뀜 | 없음 |
+| 5 문맥 가중 ✅ | `C` 값이 주변 단어로 바뀜, `contextWord`·`contextDir` 추가 | 없음 |
 | 6 치환 정확도 | `010-1234-5678`과 `01012345678`이 같은 자리표시 | 없음 |
 | 7 복원 견고화 | `\[전화1\]`, `[전화 1]`, 쪼개진 자리표시도 복원 | **C와 협의** (`content.js` 수정) |
