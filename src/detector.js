@@ -47,12 +47,44 @@
   // 검증 함수
   // ---------------------------------------------------------------------------
 
-  /** 주민번호 앞 6자리가 실제 날짜인지 확인 */
-  function isValidBirth(yy, mm, dd) {
+  /**
+   * 주민번호 뒷자리 첫 숫자 → 태어난 세기.
+   * 1·2 = 1900년대 내국인, 3·4 = 2000년대 내국인, 5·6 = 1900년대 외국인, 7·8 = 2000년대 외국인
+   * (9·0 = 1800년대는 사실상 쓰이지 않아 정규식에서 이미 뺐다)
+   */
+  const RRN_CENTURY = { 1: 1900, 2: 1900, 5: 1900, 6: 1900, 3: 2000, 4: 2000, 7: 2000, 8: 2000 };
+
+  /** 윤년인지 (4로 나눠지되 100으로 나눠지면 아니고, 400으로 나눠지면 윤년) */
+  const isLeapYear = (y) => (y % 4 === 0 && y % 100 !== 0) || y % 400 === 0;
+
+  /** 그 달의 마지막 날 (2월은 윤년이면 29일) */
+  function daysInMonth(year, month) {
+    return [31, isLeapYear(year) ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][month - 1];
+  }
+
+  /**
+   * 주민번호 앞 6자리가 실제로 있을 수 있는 생년월일인지 확인한다.
+   * - 월은 1~12, 일은 그 달의 마지막 날까지 (2월 30일, 4월 31일 같은 날짜는 탈락)
+   * - 뒷자리 첫 숫자로 세기를 정해 윤년까지 확인 (000229는 2000년이면 통과, 1900년이면 탈락)
+   * - 아직 오지 않은 날짜(미래에 태어남)는 탈락
+   * @param {string} yy  @param {string} mm  @param {string} dd
+   * @param {string} [genderDigit]  뒷자리 첫 숫자. 없으면 세기를 모르므로 윤년·미래 확인을 건너뛴다
+   * @param {Date} [now]  시험에서 날짜를 고정하고 싶을 때만 넘긴다
+   */
+  function isValidBirth(yy, mm, dd, genderDigit, now = new Date()) {
     const m = Number(mm);
     const d = Number(dd);
-    return m >= 1 && m <= 12 && d >= 1 && d <= 31;
+    if (m < 1 || m > 12 || d < 1) return false;
+    const century = RRN_CENTURY[genderDigit];
+    if (!century) return d <= 31; // 세기를 모르면 예전처럼 31일까지만 본다
+    const year = century + Number(yy);
+    if (d > daysInMonth(year, m)) return false;
+    // 미래 날짜는 있을 수 없다 (월은 0부터 세므로 m - 1)
+    return new Date(year, m - 1, d) <= now;
   }
+
+  /** 운전면허번호 앞 2자리(지역 코드)는 11~28 사이만 쓰인다 */
+  const isValidDriverRegion = (code) => Number(code) >= 11 && Number(code) <= 28;
 
   /**
    * 주민번호 검증 숫자 확인.
@@ -82,6 +114,9 @@
     }
     return digits.length >= 13 && sum % 10 === 0;
   }
+
+  /** 같은 숫자만 반복되는지 (0000 0000 0000 0000은 Luhn은 통과하지만 카드번호가 아니다) */
+  const isRepeatedDigit = (digits) => /^(\d)\1+$/.test(digits);
 
   const onlyDigits = (s) => s.replace(/\D/g, '');
 
@@ -152,15 +187,17 @@
       type: 'RRN',
       regex: /(?<!\d)(\d{2})(\d{2})(\d{2})[-\s]?([1-8])(\d{6})(?!\d)/g,
       accept(m) {
-        if (!isValidBirth(m[1], m[2], m[3])) return null;
+        // 생년월일이 실제 날짜가 아니면 주민번호가 아니다 (m[4] = 뒷자리 첫 숫자 → 세기)
+        if (!isValidBirth(m[1], m[2], m[3], m[4])) return null;
         const digits = onlyDigits(m[0]);
         return { confidence: rrnChecksumOk(digits) ? 'high' : 'medium' };
       },
     },
     {
       type: 'DRIVER',
-      regex: /(?<!\d)\d{2}-\d{2}-\d{6}-\d{2}(?!\d)/g,
-      accept: () => ({ confidence: 'high' }),
+      regex: /(?<!\d)(\d{2})-\d{2}-\d{6}-\d{2}(?!\d)/g,
+      // 앞 2자리 지역 코드가 11~28이 아니면 면허번호가 아니다
+      accept: (m) => (isValidDriverRegion(m[1]) ? { confidence: 'high' } : null),
     },
     {
       type: 'PASSPORT',
@@ -177,6 +214,7 @@
       accept(m) {
         const digits = onlyDigits(m[0]);
         if (digits.length < 13 || digits.length > 19) return null;
+        if (isRepeatedDigit(digits)) return null; // 0000… 같은 채우기 숫자는 제외
         return luhnOk(digits) ? { confidence: 'high' } : null;
       },
     },
@@ -533,7 +571,7 @@
     return text.replace(/\[[^\[\]\s]{1,10}?\d+\]/g, (ph) => (ph in map ? map[ph] : ph));
   }
 
-  const api = { LEVEL, TYPES, NAME_WITH_OTHERS, detect, normalize, mask, restore, defaultSelected, placeholderFor, detectInTokens, tokensFromOcrLines, looksLikeKoreanName, _internal: { luhnOk, rrnChecksumOk } };
+  const api = { LEVEL, TYPES, NAME_WITH_OTHERS, detect, normalize, mask, restore, defaultSelected, placeholderFor, detectInTokens, tokensFromOcrLines, looksLikeKoreanName, _internal: { luhnOk, rrnChecksumOk, isValidBirth, isLeapYear } };
 
   export const AIGateDetector = api;
   export default api;
