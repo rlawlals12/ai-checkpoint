@@ -171,6 +171,44 @@
   const BANK_WORDS = /(계좌|은행|입금|송금|이체|국민|신한|우리|하나|농협|기업|카카오뱅크|케이뱅크|토스뱅크|새마을|우체국|수협|씨티|SC제일|부산은행|대구은행|경남은행|광주은행|전북은행|제주은행)/;
   const PASSPORT_WORDS = /(여권|passport)/i;
 
+  /**
+   * 문맥 가중 (탐지 5단계 중 4단계, PPT 8쪽)
+   * 찾은 값 앞뒤 CONTEXT_RANGE 글자 안에 단서 단어가 있으면 확신도를 조정한다.
+   * - plus  단어가 있으면: 확신도 1 → 2 ("형식 + 문맥"). 3은 검증을 통과해야만 주므로 문맥만으로는 3이 되지 않는다
+   * - minus 단어가 있으면: 확신도 −1 (최소 1). 주문번호·송장처럼 개인정보가 아닌 번호일 가능성이 높을 때
+   * 둘 다 있으면 minus가 이긴다 (잘못 가리는 것보다, 놓친 걸 사용자가 켜는 쪽이 덜 위험한 유형은 floor가 지켜 준다)
+   */
+  const CONTEXT_RANGE = 20;
+  const NOT_PERSONAL_NUMBER = /(주문|송장|운송장|일련|시리얼|serial|사업자|법인|모델|제품|품번|우편번호|ISBN|바코드|인보이스|invoice|order|tracking)/i;
+  const CONTEXT = {
+    RRN: { plus: /(주민|생년월일|주민등록)/, minus: NOT_PERSONAL_NUMBER },
+    DRIVER: { plus: /(면허|운전)/, minus: NOT_PERSONAL_NUMBER },
+    PASSPORT: { plus: PASSPORT_WORDS, minus: NOT_PERSONAL_NUMBER },
+    CARD: { plus: /(카드|결제|신용|체크|card|visa|master)/i, minus: NOT_PERSONAL_NUMBER },
+    ACCOUNT: { minus: NOT_PERSONAL_NUMBER }, // 은행 단어는 규칙(accept)에서 이미 필수로 본다
+    PHONE: { plus: /(전화|연락처|연락|휴대폰|핸드폰|휴대전화|폰번호|HP|H\.P|Tel|mobile|phone)/i },
+    EMAIL: { plus: /(메일|e-?mail|이메일|연락)/i },
+    ADDRESS: { plus: /(주소|거주|사는|살아|집|배송지|소재지|address)/i },
+  };
+
+  /**
+   * 한 후보의 확신도에 문맥을 반영한다.
+   * @returns {{C:number, contextWord?:string, contextDir?:'plus'|'minus'}}
+   */
+  function applyContext(type, C, text, start, end) {
+    const rule = CONTEXT[type];
+    if (!rule) return { C };
+    const around = text.slice(Math.max(0, start - CONTEXT_RANGE), Math.min(text.length, end + CONTEXT_RANGE));
+    // 찾은 값 자체는 빼고 앞뒤만 본다 (값 안의 글자가 단서로 잡히지 않도록)
+    const outside = around.replace(text.slice(start, end), ' ');
+    const minus = rule.minus && outside.match(rule.minus);
+    if (minus) return { C: Math.max(1, C - 1), contextWord: minus[0], contextDir: 'minus' };
+    const plus = rule.plus && outside.match(rule.plus);
+    if (plus && C < 2) return { C: 2, contextWord: plus[0], contextDir: 'plus' };
+    if (plus) return { C, contextWord: plus[0], contextDir: 'plus' };
+    return { C };
+  }
+
   // 흔한 성씨 (이름 추정용)
   const SURNAMES = '김이박최정강조윤장임한오서신권황안송류전홍고문양손배백허유남심노하곽성차주우구민진나지엄변채원천방공현함염여추도소석선설마길연위표명기반왕금옥육인맹제모탁국어은편용예봉경사부';
   const TITLES = '(?:씨|님|선생님|교수님|대리|과장|차장|부장|팀장|사원|주임|매니저|학생|군|양)';
@@ -406,7 +444,9 @@
         if (!ok) continue;
         const value = rule.group ? m[rule.group] : m[0];
         const start = rule.group ? m.index + m[0].indexOf(value) : m.index;
-        add(rule.type, start, start + value.length, { C: ok.C, kind: ok.kind });
+        // 4단계 문맥 가중: 정규화한 글(norm) 기준 위치로 앞뒤 단어를 본다
+        const cx = applyContext(rule.type, ok.C, norm, start, start + value.length);
+        add(rule.type, start, start + value.length, { kind: ok.kind, ...cx });
       }
     }
 
@@ -441,7 +481,7 @@
         label: c.kind ? `${t.label} · ${c.kind}` : t.label,
         reason: withOthers ? NAME_WITH_OTHERS.reason : t.reason,
         // 화면에 근거를 보여줄 때 쓰는 한 줄 (예: "민감도 2 × 확신도 1 = 2 → 전화번호는 최소 '가리기 권장'")
-        scoreText: scoreTextOf(c.type, sc),
+        scoreText: scoreTextOf(c.type, sc, c),
       };
     });
   }
@@ -449,8 +489,10 @@
   const LEVEL_NAME = { 1: '항상 가림', 2: '가리기 권장', 3: '경고만' };
 
   /** 점수 근거 문장. 하한선 때문에 단계가 올라갔으면 그 사실도 적는다 */
-  function scoreTextOf(type, { S, C, score, level }) {
-    const base = `민감도 ${S} × 확신도 ${C} = ${score}`;
+  function scoreTextOf(type, { S, C, score, level }, c = {}) {
+    // 문맥 단서가 확신도를 바꿨으면 어떤 단어 때문인지 함께 보여준다
+    const why = c.contextWord ? ` (주변 단어 '${c.contextWord}'${c.contextDir === 'minus' ? '로 확신도 낮춤' : ''})` : '';
+    const base = `민감도 ${S} × 확신도 ${C} = ${score}${why}`;
     return levelFromScore(score) === level ? `${base} → ${LEVEL_NAME[level]}` : `${base} → ${TYPES[type].label}는 최소 '${LEVEL_NAME[level]}'`;
   }
 

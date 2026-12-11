@@ -285,3 +285,31 @@ test('모든 결과에 S·C·score·scoreText가 있고, 예전 confidence 문�
     assert.ok(f.S >= 1 && f.C >= 1 && f.score === f.S * f.C && f.scoreText && ['high', 'medium', 'low'].includes(f.confidence));
   }
 });
+
+// ── 문맥 가중 (PR 5)
+test('주변에 단서 단어가 있으면 확신도 1 → 2', () => {
+  assert.equal(first('연락처 010-1234-5678').C, 2);
+  assert.equal(first('우리 집은 101동 1203호').C, 2);
+  assert.equal(first('101동 1203호').C, 1);
+});
+test('문맥만으로는 확신도 3이 되지 않음 (3은 검증 통과만)', () => {
+  assert.equal(first('이메일 a@b.com').C, 2);
+});
+test('주문번호·송장 같은 단어가 있으면 확신도를 낮춤', () => {
+  const acc = first('주문번호 확인 후 국민은행 123456-01-123456', 'ACCOUNT');
+  assert.equal(acc.C, 1);
+  assert.equal(acc.level, D.LEVEL.RECOMMENDED); // 3×1=3
+  const rrn = first('주문번호 900101-1234567', 'RRN'); // 체크섬 실패 C=2 → 1
+  assert.deepEqual([rrn.C, rrn.level], [1, D.LEVEL.RECOMMENDED]);
+});
+test('근거 문장에 어떤 단어 때문인지 적힘', () => {
+  assert.ok(first('연락처 010-1234-5678').scoreText.includes("'연락처'"));
+  assert.ok(first('송장 900101-1234567', 'RRN').scoreText.includes('낮춤'));
+});
+test('찾은 값 안의 글자는 단서로 보지 않음', () => {
+  // 이메일 주소 안의 'mail'은 이메일 단서가 아니다
+  assert.equal(first('mail@b.com').C, 1);
+});
+test('단서 단어가 멀리(20자 밖) 있으면 반영하지 않음', () => {
+  assert.equal(first('연락처는 아래에 적었습니다 그리고 이것저것 많이 썼어요 010-1234-5678').C, 1);
+});
