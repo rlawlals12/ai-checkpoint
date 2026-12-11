@@ -1,12 +1,13 @@
 # 탐지기 함수 설명서 (`src/detector.js`)
 
-> 담당: A (신민혁) · 사용하는 곳: B `image-utils.js`·`files.js`, C `content.js`·`ui.js`
+> 담당: A (신민혁) · 사용하는 곳: B `image.js`·`files.js`, C `content.js`·`ui.js`
 > 이 문서의 필드 이름·모양을 바꿀 때는 **이 문서를 먼저 고치는 PR**을 올리고 B·C에게 알린다.
 
 가져오기
 
 ```js
-import { AIGateDetector as D } from './detector.js'; // 또는 import D from './detector.js'
+import * as D from './detector.js'
+import { judge } from './policy.js'
 ```
 
 ## 공통 약속
@@ -18,7 +19,7 @@ import { AIGateDetector as D } from './detector.js'; // 또는 import D from './
    map은 탭 메모리에만 두고 저장하지 않는다.
 4. 탐지기는 화면(DOM)·네트워크를 쓰지 않는다. Node(Vitest)에서도 그대로 돌아간다.
 
-## 상수
+## 상수 (policy.js)
 
 ### `LEVEL`
 | 이름 | 값 | 화면 표시 | 처음 체크 상태 |
@@ -62,9 +63,9 @@ import { AIGateDetector as D } from './detector.js'; // 또는 import D from './
 | --- | --- | --- |
 | `id` | string | 이번 결과 안에서만 유일 (`'f0'`, `'f1'`…). 선택 상태를 주고받을 때 쓴다 |
 | `type` | string | `TYPES`의 코드 |
-| `label` | string | 화면 표시용 이름. 비밀키는 `'비밀키·비밀번호 · GitHub 토큰'`처럼 종류가 붙음 |
-| `level` | 1·2·3 | `LEVEL` 값 |
-| `reason` | string | 가린 이유 한 줄 |
+| `label` | string | 화면 표시용 이름. 비밀키는 `'비밀키·비밀번호 · GitHub 토큰'`처럼 종류가 붙음 (policy.js의 judge가 붙임 · detect 결과에는 없음)| 
+| `level` | 1·2·3 | `LEVEL` 값 (policy.js의 judge가 붙임 · detect 결과에는 없음)| 
+| `reason` | string | 가린 이유 한 줄 (policy.js의 judge가 붙임 · detect 결과에는 없음)| 
 | `start`, `end` | number | 원문 위치 (`end`는 포함 안 함) |
 | `value` | string | 찾은 원래 값 |
 | `confidence` | `'high'`·`'medium'`·`'low'` | 확신도 |
@@ -72,10 +73,11 @@ import { AIGateDetector as D } from './detector.js'; // 또는 import D from './
 
 ```js
 D.detect('연락처 010-1234-5678');
-// [{ id:'f0', type:'PHONE', label:'전화번호', level:2, reason:'…', start:4, end:17, value:'010-1234-5678', confidence:'high' }]
+// [{ id:'f0', type:'PHONE', start:4, end:17, value:'010-1234-5678', confidence:'high' }]
+// label·level·reason은 policy.judge()를 거치면 붙는다
 ```
 
-### `defaultSelected(findings) → string[]`
+### `defaultSelected(findings) → string[]` (policy.js)
 검문 화면에서 처음에 체크해 둘 `id` 목록 (경고만 단계는 빠짐).
 
 ### `mask(text, findings, selectedIds?, existingMap?) → { masked, map }`
@@ -86,7 +88,7 @@ D.detect('연락처 010-1234-5678');
 - 돌려주는 `map`은 `existingMap`을 복사해 늘린 **새 객체**다. (인자를 직접 바꾸지 않음)
 
 ```js
-const f = D.detect('010-1234-5678');
+const f = judge(D.detect('010-1234-5678'));
 D.mask('010-1234-5678', f, null, { '[전화1]': '010-0000-0000' });
 // { masked: '[전화2]', map: { '[전화1]': '010-0000-0000', '[전화2]': '010-1234-5678' } }
 ```
