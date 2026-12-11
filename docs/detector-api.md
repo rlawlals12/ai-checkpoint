@@ -179,3 +179,4 @@ Tesseract 결과(`[{ words:[{ text, bbox }] }]`)를 `detectInTokens`용 조각�
 | 6 치환 정확도 ✅ | 겉모양만 다른 같은 값은 같은 자리표시, 원문에 있는 자리표시 글자 번호는 건너뜀, `mask`·`placeholderFor` 번호 규칙 통일 | 없음 (`placeholderFor`에 선택 인자 추가) |
 | 7 복원 견고화 ✅ | `\[전화1\]`, `［전화1］`, `[전화 1]`, 여러 글자 노드로 나뉜 자리표시도 복원. `findPlaceholders`·`planRestore` 추가 | **C와 협의** (`content.js` 3번 구역 수정) |
 | 8 평가 ✅ | `npm run eval`(정밀도·재현율·속도·E1), `options.ablation` 추가, 결과는 `docs/eval-result.md` | 없음 |
+| 9 계좌·카드 구별 ✅ | Luhn을 우연히 통과한 계좌번호(6-2-6 등 묶음 모양, 은행 단어만 있는 붙여 쓴 숫자)를 카드로 잡지 않음 (평가에서 발견) | 없음 |

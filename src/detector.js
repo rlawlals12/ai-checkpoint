@@ -170,6 +170,12 @@
 
   const BANK_WORDS = /(계좌|은행|입금|송금|이체|국민|신한|우리|하나|농협|기업|카카오뱅크|케이뱅크|토스뱅크|새마을|우체국|수협|씨티|SC제일|부산은행|대구은행|경남은행|광주은행|전북은행|제주은행)/;
   const PASSPORT_WORDS = /(여권|passport)/i;
+  const CARD_WORDS = /(카드|결제|신용|체크|card|visa|master)/i;
+  /**
+   * 카드번호를 나눠 쓰는 묶음 모양 (자리 수). 계좌번호(6-2-6, 3-3-6, 4-3-6 등)와 구별하는 데 쓴다.
+   * 4-4-4-4: 대부분의 카드 · 4-6-5: 아멕스 · 4-6-4: 다이너스 · 4-4-4-4-3: 19자리 카드
+   */
+  const CARD_GROUPS = new Set(['4-4-4-4', '4-6-5', '4-6-4', '4-4-4-4-3', '4-4-4-1']);
 
   /**
    * 문맥 가중 (탐지 5단계 중 4단계, PPT 8쪽)
@@ -184,7 +190,7 @@
     RRN: { plus: /(주민|생년월일|주민등록)/, minus: NOT_PERSONAL_NUMBER },
     DRIVER: { plus: /(면허|운전)/, minus: NOT_PERSONAL_NUMBER },
     PASSPORT: { plus: PASSPORT_WORDS, minus: NOT_PERSONAL_NUMBER },
-    CARD: { plus: /(카드|결제|신용|체크|card|visa|master)/i, minus: NOT_PERSONAL_NUMBER },
+    CARD: { plus: CARD_WORDS, minus: NOT_PERSONAL_NUMBER },
     ACCOUNT: { minus: NOT_PERSONAL_NUMBER }, // 은행 단어는 규칙(accept)에서 이미 필수로 본다
     PHONE: { plus: /(전화|연락처|연락|휴대폰|핸드폰|휴대전화|폰번호|HP|H\.P|Tel|mobile|phone)/i },
     EMAIL: { plus: /(메일|e-?mail|이메일|연락)/i },
@@ -290,11 +296,19 @@
     {
       type: 'CARD',
       regex: /(?<!\d)(?:\d[ -]?){12,18}\d(?!\d)/g,
-      accept(m) {
+      accept(m, text) {
         const digits = onlyDigits(m[0]);
         if (digits.length < 13 || digits.length > 19) return null;
         if (isRepeatedDigit(digits)) return null; // 0000… 같은 채우기 숫자는 제외
-        return luhnOk(digits) ? { C: 3 } : null;
+        if (!luhnOk(digits)) return null;
+        // [PR 9] 계좌번호도 10%쯤은 우연히 Luhn을 통과한다 (평가에서 발견).
+        // 1) 구분자로 나뉘어 있으면 카드번호 묶음 모양일 때만 카드로 본다
+        const groups = m[0].split(/[ -]/).map((g) => g.length);
+        if (groups.length > 1 && !CARD_GROUPS.has(groups.join('-'))) return null;
+        // 2) 붙여 쓴 숫자인데 주변에 은행 단어만 있고 카드 단어는 없으면 계좌번호 규칙에 양보한다
+        const near = (re) => hasKeywordNear(text, m.index, m.index + m[0].length, re);
+        if (groups.length === 1 && near(BANK_WORDS) && !near(CARD_WORDS)) return null;
+        return { C: 3 };
       },
     },
     {

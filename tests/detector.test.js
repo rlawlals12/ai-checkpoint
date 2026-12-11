@@ -386,3 +386,18 @@ test('planRestore: 조각을 다시 이으면 restore()와 같은 결과', () =>
   const segs = ['[이', '름1] 님, ', '[전화', ' 1]', '로 연락'];
   assert.equal(D.planRestore(segs, MAP).map((p) => p.restored).join(''), D.restore(segs.join(''), MAP));
 });
+
+// ── 계좌번호 ↔ 카드번호 구별 (PR 9, 평가에서 발견)
+test('Luhn을 우연히 통과하는 계좌번호도 계좌로 찾음', () => {
+  // 아래 번호들은 Luhn 공식을 통과하지만 계좌번호 묶음 모양이다 (평가 오류 분석에서 나온 가짜 번호)
+  assert.deepEqual(types('카카오뱅크 586032-28-874824 로 송금 부탁'), ['ACCOUNT:586032-28-874824']);
+  assert.deepEqual(types('계좌번호 1002-878-935332 (신한)'), ['ACCOUNT:1002-878-935332']);
+});
+test('붙여 쓴 숫자: 은행 단어만 있으면 계좌, 카드 단어가 있으면 카드', () => {
+  assert.deepEqual(types('국민은행 4111111111111111 입금'), ['ACCOUNT:4111111111111111']);
+  assert.deepEqual(types('국민카드 4111111111111111 결제'), ['CARD:4111111111111111']);
+});
+test('카드번호 묶음 모양(4-4-4-4, 아멕스 4-6-5)은 그대로 카드', () => {
+  assert.deepEqual(types('4111-1111-1111-1111'), ['CARD:4111-1111-1111-1111']);
+  assert.deepEqual(types('카드 3782 822463 10005'), ['CARD:3782 822463 10005']);
+});
