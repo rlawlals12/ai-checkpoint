@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="utf-8" />
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <!-- 디자인 기준: Figma "AI 검문소 UI 시안" ③ 확장 팝업. 상태 확인과 설정 진입만 담당한다. -->
+  <body>
+    <header>
+      <h1>🛡️ AI 검문소</h1>
+      <span class="ver" id="ver">v0.3</span>
+    </header>
+
+    <!-- 보호 상태 -->
+    <section class="status" id="status">
+      <span class="dot"></span>
+      <div class="col">
+        <strong id="statusTitle">보호 중</strong>
+        <span id="statusSub" class="sub">이 사이트에서 검문소가 켜져 있어요</span>
+      </div>
+      <button class="switch" id="enabled" role="switch" aria-checked="true" aria-label="AI 검문소 켜기/끄기"></button>
+    </section>
+
+    <!-- 숫자 두 개 -->
+    <section class="stats">
+      <div class="stat"><b id="today">0</b><span>오늘 가린 항목</span></div>
+      <div class="stat" title="확장 점검은 다음 버전에서 제공돼요"><b id="warnExt">–</b><span>주의 확장</span></div>
+    </section>
+
+    <!-- 설정 진입 -->
+    <section class="rows">
+      <div class="row">
+        <span>AI 사이트를 읽는 확장 점검 · 권한 동의 후 사용 (선택)</span>
+        <button class="btn" id="checkExt">점검</button>
+      </div>
+      <p class="hint" id="checkExtMsg" hidden>확장 점검은 다음 버전(항상 감시 기능)에서 제공돼요.</p>
+      <div class="row">
+        <span>탐지 항목 · 위험도 설정</span>
+        <button class="btn" id="openSettings" aria-expanded="false">설정</button>
+      </div>
+    </section>
+
+    <!-- 설정 (접었다 펴기) -->
+    <section class="settings" id="settings" hidden>
+      <h2>지키고 싶은 정보 등록</h2>
+      <p class="hint">한 줄에 하나씩 적어요. 예: 회사 이름, 가족 이름, 차량번호</p>
+      <textarea id="customWords" rows="3" placeholder="한빛전자&#10;12가3456"></textarea>
+      <div class="save"><button class="btn primary" id="save">저장</button><span id="saved" class="hint"></span></div>
+      <h2>지금까지 가린 항목 <span id="total" class="hint"></span></h2>
+      <ul id="byType"></ul>
+    </section>
+
+    <footer>
+      <span class="hint">🔒 이 브라우저 안에서만 검사해요</span>
+      <a href="#" id="openDemo">데모 페이지 열기</a>
+    </footer>
+    
+    <script type="module" src="./main.js"></script>
+  </body>
+</html>

@@ -1,0 +1,18 @@
+{
+  "name": "ai-checkpoint",
+  "description": "ChatGPT·Claude에 글·사진·문서를 보내기 전에 개인정보를 찾아 가려주는 크롬 확장 (WXT)",
+  "private": true,
+  "version": "0.4.0",
+  "type": "module",
+  "scripts": {
+    "dev": "wxt",
+    "build": "wxt build",
+    "zip": "wxt zip",
+    "test": "vitest run",
+    "postinstall": "wxt prepare"
+  },
+  "devDependencies": {
+    "vitest": "^5.1.2",
+    "wxt": "^0.21.5"
+  }
+}
