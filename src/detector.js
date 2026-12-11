@@ -17,22 +17,56 @@
 
   /**
    * 탐지 유형 정의 (우선순위 순서 = 겹칠 때 먼저 이기는 순서)
-   * reason: 경고 창에 보여줄 "가린 이유" 한 줄
+   * - label:  화면에 보여줄 이름
+   * - tag:    자리표시 이름 ([전화1]의 '전화')
+   * - S:      민감도 1~3 (PPT 8쪽). 위험도 점수 = S × 확신도 C
+   * - floor:  이 유형이 내려갈 수 있는 가장 약한 단계 (PPT 3쪽의 유형별 단계를 지키기 위한 하한선, 없으면 하한 없음)
+   * - level:  이 유형의 대표 단계. 실제 단계는 detect()가 점수로 정한다 (문서 엔진의 표 이름 칸처럼 점수 없이 쓸 때만 사용)
+   * - reason: 경고 창에 보여줄 "가린 이유" 한 줄
+   *
+   * ⚠️ floor를 둔 이유: PPT 8쪽 표대로면 전화·이메일·주소는 '형식만 일치'일 때 C=1 → 2×1=2 → 경고만이 되는데,
+   *    PPT 3쪽은 이들을 '가리기 권장'으로 정했다. 두 슬라이드를 함께 지키려고 하한선을 둔다. (팀 결정 사항, 바꾸려면 여기만 고친다)
    */
   const TYPES = {
-    SECRET: { label: '비밀키·비밀번호', tag: '비밀키', level: LEVEL.REQUIRED, reason: '노출되면 다른 사람이 내 계정이나 유료 서비스를 쓸 수 있어요' },
-    RRN: { label: '주민등록번호', tag: '주민번호', level: LEVEL.REQUIRED, reason: '평생 바꾸기 어려운 고유식별정보예요' },
-    DRIVER: { label: '운전면허번호', tag: '면허번호', level: LEVEL.REQUIRED, reason: '법으로 특히 보호하는 고유식별정보예요' },
-    PASSPORT: { label: '여권번호', tag: '여권번호', level: LEVEL.REQUIRED, reason: '법으로 특히 보호하는 고유식별정보예요' },
-    CARD: { label: '카드번호', tag: '카드', level: LEVEL.REQUIRED, reason: '결제 정보라 노출되면 부정 사용될 수 있어요' },
-    PHONE: { label: '전화번호', tag: '전화', level: LEVEL.RECOMMENDED, reason: '본인을 특정하거나 직접 연락할 수 있는 정보예요' },
-    EMAIL: { label: '이메일', tag: '이메일', level: LEVEL.RECOMMENDED, reason: '계정 아이디나 연락처로 쓰여 본인을 특정할 수 있어요' },
-    ACCOUNT: { label: '계좌번호', tag: '계좌', level: LEVEL.REQUIRED, reason: '은행 관련 단어 옆의 숫자라 계좌번호로 보여요. 금융 정보라 항상 가려요' },
-    ADDRESS: { label: '주소', tag: '주소', level: LEVEL.RECOMMENDED, reason: '사는 곳이나 일하는 곳을 알 수 있어요' },
-    CUSTOM: { label: '등록한 정보', tag: '보호', level: LEVEL.RECOMMENDED, reason: '내가 지키도록 등록한 단어예요' },
-    NAME: { label: '이름(추정)', tag: '이름', level: LEVEL.WARN, reason: '사람 이름일 수 있어요 · 가리려면 직접 켜세요' },
-    HEALTH: { label: '건강 정보', tag: '건강', level: LEVEL.WARN, reason: '민감정보라 꼭 필요한지 한 번 더 확인해 보세요' },
+    SECRET: { label: '비밀키·비밀번호', tag: '비밀키', S: 3, level: LEVEL.REQUIRED, reason: '노출되면 다른 사람이 내 계정이나 유료 서비스를 쓸 수 있어요' },
+    RRN: { label: '주민등록번호', tag: '주민번호', S: 3, level: LEVEL.REQUIRED, reason: '평생 바꾸기 어려운 고유식별정보예요' },
+    DRIVER: { label: '운전면허번호', tag: '면허번호', S: 3, level: LEVEL.REQUIRED, reason: '법으로 특히 보호하는 고유식별정보예요' },
+    PASSPORT: { label: '여권번호', tag: '여권번호', S: 3, level: LEVEL.REQUIRED, reason: '법으로 특히 보호하는 고유식별정보예요' },
+    CARD: { label: '카드번호', tag: '카드', S: 3, level: LEVEL.REQUIRED, reason: '결제 정보라 노출되면 부정 사용될 수 있어요' },
+    PHONE: { label: '전화번호', tag: '전화', S: 2, floor: LEVEL.RECOMMENDED, level: LEVEL.RECOMMENDED, reason: '본인을 특정하거나 직접 연락할 수 있는 정보예요' },
+    EMAIL: { label: '이메일', tag: '이메일', S: 2, floor: LEVEL.RECOMMENDED, level: LEVEL.RECOMMENDED, reason: '계정 아이디나 연락처로 쓰여 본인을 특정할 수 있어요' },
+    ACCOUNT: { label: '계좌번호', tag: '계좌', S: 3, level: LEVEL.REQUIRED, reason: '은행 관련 단어 옆의 숫자라 계좌번호로 보여요. 금융 정보라 항상 가려요' },
+    ADDRESS: { label: '주소', tag: '주소', S: 2, floor: LEVEL.RECOMMENDED, level: LEVEL.RECOMMENDED, reason: '사는 곳이나 일하는 곳을 알 수 있어요' },
+    CUSTOM: { label: '등록한 정보', tag: '보호', S: 2, floor: LEVEL.RECOMMENDED, level: LEVEL.RECOMMENDED, reason: '내가 지키도록 등록한 단어예요' },
+    NAME: { label: '이름(추정)', tag: '이름', S: 1, level: LEVEL.WARN, reason: '사람 이름일 수 있어요 · 가리려면 직접 켜세요' },
+    HEALTH: { label: '건강 정보', tag: '건강', S: 1, level: LEVEL.WARN, reason: '민감정보라 꼭 필요한지 한 번 더 확인해 보세요' },
   };
+
+  /**
+   * 위험도 점수 → 단계 (PPT 8쪽)
+   * 6 이상 = 항상 가림, 3~5 = 가리기 권장, 2 이하 = 경고만
+   */
+  function levelFromScore(score) {
+    if (score >= 6) return LEVEL.REQUIRED;
+    if (score >= 3) return LEVEL.RECOMMENDED;
+    return LEVEL.WARN;
+  }
+
+  /** 확신도 숫자(C) → 예전 문자열 값. 기존 코드·화면과 맞추려고 confidence 필드도 계속 채운다 */
+  const C_NAME = { 3: 'high', 2: 'medium', 1: 'low' };
+
+  /**
+   * 한 항목의 위험도를 계산한다.
+   * 단계(level)는 숫자가 작을수록 강하므로, 하한선(floor)보다 약하면 floor로 끌어올린다.
+   * @returns {{S:number, C:number, score:number, level:number}}
+   */
+  function scoreOf(type, C) {
+    const t = TYPES[type];
+    const score = t.S * C;
+    let level = levelFromScore(score);
+    if (t.floor && level > t.floor) level = t.floor;
+    return { S: t.S, C, score, level };
+  }
 
   /**
    * 이름이 다른 개인정보와 함께 나오면 이유 문구만 바꾼다.
@@ -155,22 +189,29 @@
 
   const HEALTH_WORDS = ['우울증', '공황장애', '조현병', '당뇨', '고혈압', '암 진단', '항암', '진단서', '처방전', '정신과', '임신', 'HIV', '성병', '수술', '난임'];
 
+  /**
+   * 규칙 목록. accept(m, text)는 후보가 맞으면 { C, kind? }를, 아니면 null을 돌려준다.
+   * 확신도 C (PPT 8쪽)
+   *   3 = 형식 + 검증 통과 (주민번호 체크섬, 카드 Luhn, 면허 지역 코드, 비밀키 고유 접두어 sk-·ghp_·AKIA…)
+   *   2 = 형식 + 문맥 단서 (주변에 '계좌'·'여권'·'이름:' 같은 단어, 시·군·구부터 번지까지 갖춘 주소)
+   *   1 = 형식만 일치 (전화·이메일 모양, '101동 1203호', '김민수 씨' 같은 이름 후보)
+   */
   const RULES = [
     // ---- 비밀키·비밀번호 (반드시 가림) ----
-    { type: 'SECRET', regex: /-----BEGIN (?:[A-Z]+ )*PRIVATE KEY-----[\s\S]*?-----END (?:[A-Z]+ )*PRIVATE KEY-----/g, accept: () => ({ confidence: 'high', kind: '개인 키(Private Key)' }) },
-    { type: 'SECRET', regex: /(?<![A-Za-z0-9_-])sk-(?:ant-|proj-|svcacct-|admin-)?[A-Za-z0-9_-]{20,}/g, accept: (m) => ({ confidence: 'high', kind: m[0].startsWith('sk-ant-') ? 'Anthropic API 키' : 'OpenAI API 키' }) },
-    { type: 'SECRET', regex: /(?<![A-Za-z0-9_])(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{36,}|github_pat_[A-Za-z0-9_]{22,}/g, accept: () => ({ confidence: 'high', kind: 'GitHub 토큰' }) },
-    { type: 'SECRET', regex: /(?<![A-Z0-9])(?:AKIA|ASIA)[0-9A-Z]{16}(?![A-Z0-9])/g, accept: () => ({ confidence: 'high', kind: 'AWS 액세스 키' }) },
-    { type: 'SECRET', regex: /(?<![A-Za-z0-9_-])AIza[0-9A-Za-z_-]{35}(?![A-Za-z0-9_-])/g, accept: () => ({ confidence: 'high', kind: 'Google API 키' }) },
-    { type: 'SECRET', regex: /(?<![A-Za-z0-9])xox[abprs]-[A-Za-z0-9-]{10,}/g, accept: () => ({ confidence: 'high', kind: 'Slack 토큰' }) },
-    { type: 'SECRET', regex: /(?<![A-Za-z0-9_])(?:sk|rk)_live_[A-Za-z0-9]{16,}/g, accept: () => ({ confidence: 'high', kind: 'Stripe 키' }) },
-    { type: 'SECRET', regex: /(?<![A-Za-z0-9_-])eyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}/g, accept: () => ({ confidence: 'medium', kind: '로그인 토큰(JWT)' }) },
+    { type: 'SECRET', regex: /-----BEGIN (?:[A-Z]+ )*PRIVATE KEY-----[\s\S]*?-----END (?:[A-Z]+ )*PRIVATE KEY-----/g, accept: () => ({ C: 3, kind: '개인 키(Private Key)' }) },
+    { type: 'SECRET', regex: /(?<![A-Za-z0-9_-])sk-(?:ant-|proj-|svcacct-|admin-)?[A-Za-z0-9_-]{20,}/g, accept: (m) => ({ C: 3, kind: m[0].startsWith('sk-ant-') ? 'Anthropic API 키' : 'OpenAI API 키' }) },
+    { type: 'SECRET', regex: /(?<![A-Za-z0-9_])(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{36,}|github_pat_[A-Za-z0-9_]{22,}/g, accept: () => ({ C: 3, kind: 'GitHub 토큰' }) },
+    { type: 'SECRET', regex: /(?<![A-Z0-9])(?:AKIA|ASIA)[0-9A-Z]{16}(?![A-Z0-9])/g, accept: () => ({ C: 3, kind: 'AWS 액세스 키' }) },
+    { type: 'SECRET', regex: /(?<![A-Za-z0-9_-])AIza[0-9A-Za-z_-]{35}(?![A-Za-z0-9_-])/g, accept: () => ({ C: 3, kind: 'Google API 키' }) },
+    { type: 'SECRET', regex: /(?<![A-Za-z0-9])xox[abprs]-[A-Za-z0-9-]{10,}/g, accept: () => ({ C: 3, kind: 'Slack 토큰' }) },
+    { type: 'SECRET', regex: /(?<![A-Za-z0-9_])(?:sk|rk)_live_[A-Za-z0-9]{16,}/g, accept: () => ({ C: 3, kind: 'Stripe 키' }) },
+    { type: 'SECRET', regex: /(?<![A-Za-z0-9_-])eyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}/g, accept: () => ({ C: 2, kind: '로그인 토큰(JWT)' }) },
     {
       // 주소 안의 비밀번호: https://user:비밀번호@host → 비밀번호 부분만
       type: 'SECRET',
       regex: /\b[a-z][a-z0-9+.-]*:\/\/[^\s:@\/]+:([^\s@\/]+)@/gi,
       group: 1,
-      accept: () => ({ confidence: 'high', kind: '주소(URL) 속 비밀번호' }),
+      accept: () => ({ C: 3, kind: '주소(URL) 속 비밀번호' }),
     },
     {
       // PASSWORD=..., api_key: "...", 비밀번호: ... → 값 부분만
@@ -180,7 +221,7 @@
       accept(m) {
         // 설명용 문장("비밀번호: 8자 이상")이나 빈칸 표시(****)는 제외
         if (/^\*+$|^x+$|^<.*>$|^\$\{/i.test(m[1]) || /자\s*이상|입력|변경/.test(m[1])) return null;
-        return { confidence: 'medium', kind: '비밀번호·키 값' };
+        return { C: 2, kind: '비밀번호·키 값' };
       },
     },
     {
@@ -190,14 +231,14 @@
         // 생년월일이 실제 날짜가 아니면 주민번호가 아니다 (m[4] = 뒷자리 첫 숫자 → 세기)
         if (!isValidBirth(m[1], m[2], m[3], m[4])) return null;
         const digits = onlyDigits(m[0]);
-        return { confidence: rrnChecksumOk(digits) ? 'high' : 'medium' };
+        return { C: rrnChecksumOk(digits) ? 3 : 2 };
       },
     },
     {
       type: 'DRIVER',
       regex: /(?<!\d)(\d{2})-\d{2}-\d{6}-\d{2}(?!\d)/g,
       // 앞 2자리 지역 코드가 11~28이 아니면 면허번호가 아니다
-      accept: (m) => (isValidDriverRegion(m[1]) ? { confidence: 'high' } : null),
+      accept: (m) => (isValidDriverRegion(m[1]) ? { C: 3 } : null),
     },
     {
       type: 'PASSPORT',
@@ -205,7 +246,7 @@
       regex: /(?<![A-Za-z0-9])(?:[MSRODG]\d{8}|[MSRODG]\d{3}[A-Z]\d{4})(?![A-Za-z0-9])/g,
       accept(m, text) {
         const near = hasKeywordNear(text, m.index, m.index + m[0].length, PASSPORT_WORDS);
-        return { confidence: near ? 'high' : 'medium' };
+        return { C: near ? 2 : 1 };
       },
     },
     {
@@ -215,18 +256,18 @@
         const digits = onlyDigits(m[0]);
         if (digits.length < 13 || digits.length > 19) return null;
         if (isRepeatedDigit(digits)) return null; // 0000… 같은 채우기 숫자는 제외
-        return luhnOk(digits) ? { confidence: 'high' } : null;
+        return luhnOk(digits) ? { C: 3 } : null;
       },
     },
     {
       type: 'PHONE',
       regex: /(?<!\d)(?:01[016789]|0(?:2|[3-6][1-5]|70))[-.\s]?\d{3,4}[-.\s]?\d{4}(?!\d)/g,
-      accept: () => ({ confidence: 'high' }),
+      accept: () => ({ C: 1 }),
     },
     {
       type: 'EMAIL',
       regex: /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g,
-      accept: () => ({ confidence: 'high' }),
+      accept: () => ({ C: 1 }),
     },
     {
       type: 'ACCOUNT',
@@ -236,39 +277,39 @@
         const digits = onlyDigits(m[0]);
         if (digits.length < 10 || digits.length > 16) return null;
         if (!hasKeywordNear(text, m.index, m.index + m[0].length, BANK_WORDS)) return null;
-        return { confidence: 'medium' };
+        return { C: 2 };
       },
     },
     {
       type: 'ADDRESS',
       // 예: 서울특별시 관악구 관악로 1 / 서울 강남구 테헤란로 123길 45, 101동 1203호 / 성남시 분당구 정자동 178-1
       regex: ADDRESS_REGEX,
-      accept: () => ({ confidence: 'medium' }),
+      accept: () => ({ C: 2 }),
     },
     {
       type: 'ADDRESS',
       // 예: 101동 1203호
       regex: /(?<![\d가-힣])\d{1,4}동\s*\d{1,4}호/g,
-      accept: () => ({ confidence: 'medium' }),
+      accept: () => ({ C: 1 }),
     },
     {
       type: 'NAME',
       // "이름: 홍길동" / "성명 홍길동"
       regex: new RegExp(`(?:이름|성명|성함)\\s*[:：]?\\s*([${SURNAMES}][가-힣]{1,2})(?![가-힣])`, 'g'),
       group: 1,
-      accept: () => ({ confidence: 'medium' }),
+      accept: () => ({ C: 2 }),
     },
     {
       type: 'NAME',
       // "김민수 씨", "박지은님", "이서연 대리"
       regex: new RegExp(`(?<![가-힣])([${SURNAMES}][가-힣]{1,2})(?=\\s?${TITLES})`, 'g'),
       group: 1,
-      accept: () => ({ confidence: 'low' }),
+      accept: () => ({ C: 1 }),
     },
     {
       type: 'HEALTH',
       regex: new RegExp(HEALTH_WORDS.map(escapeRegExp).join('|'), 'g'),
-      accept: () => ({ confidence: 'medium' }),
+      accept: () => ({ C: 2 }),
     },
   ];
 
@@ -340,7 +381,7 @@
    * 글에서 개인정보를 찾는다.
    * @param {string} text
    * @param {{customWords?: string[]}} options  사용자가 등록한 "지키고 싶은 정보"
-   * @returns {Array<{id:string,type:string,label:string,level:number,start:number,end:number,value:string,confidence:string}>}
+   * @returns {Array<{id:string,type:string,label:string,level:number,S:number,C:number,score:number,scoreText:string,start:number,end:number,value:string,confidence:string}>}
    */
   function detect(text, options = {}) {
     if (!text) return [];
@@ -365,7 +406,7 @@
         if (!ok) continue;
         const value = rule.group ? m[rule.group] : m[0];
         const start = rule.group ? m.index + m[0].indexOf(value) : m.index;
-        add(rule.type, start, start + value.length, { confidence: ok.confidence, kind: ok.kind });
+        add(rule.type, start, start + value.length, { C: ok.C, kind: ok.kind });
       }
     }
 
@@ -376,7 +417,7 @@
       const re = new RegExp(escapeRegExp(w), 'g');
       let m;
       while ((m = re.exec(norm)) !== null) {
-        add('CUSTOM', m.index, m.index + w.length, { confidence: 'high' });
+        add('CUSTOM', m.index, m.index + w.length, { C: 2 });
       }
     }
 
@@ -384,20 +425,33 @@
     // candidates.push(...detectNamesWithModel(text));
 
     const kept = resolveOverlaps(candidates);
-    // 이름은 혼자면 경고만, 다른 개인정보(가리기 권장 이상)와 함께 나오면 가리기 권장
-    const hasOtherPII = kept.some((c) => c.type !== 'NAME' && TYPES[c.type].level !== LEVEL.WARN);
+    // 이름 후보 곁에 다른 개인정보(가리기 권장 이상)가 있는지: 있으면 이유 문구를 바꾼다
+    const hasOtherPII = kept.some((c) => c.type !== 'NAME' && scoreOf(c.type, c.C).level !== LEVEL.WARN);
 
     return kept.map((c, i) => {
       const t = TYPES[c.type];
-      const upgrade = c.type === 'NAME' && hasOtherPII ? NAME_WITH_OTHERS : null;
+      const sc = scoreOf(c.type, c.C);
+      // 이름 후보가 다른 개인정보와 함께 나오면 이유 문구만 바꾼다 (단계는 점수대로)
+      const withOthers = c.type === 'NAME' && hasOtherPII;
       return {
         id: `f${i}`,
         ...c,
+        ...sc,
+        confidence: C_NAME[c.C],
         label: c.kind ? `${t.label} · ${c.kind}` : t.label,
-        level: upgrade ? upgrade.level : t.level,
-        reason: upgrade ? upgrade.reason : t.reason,
+        reason: withOthers ? NAME_WITH_OTHERS.reason : t.reason,
+        // 화면에 근거를 보여줄 때 쓰는 한 줄 (예: "민감도 2 × 확신도 1 = 2 → 전화번호는 최소 '가리기 권장'")
+        scoreText: scoreTextOf(c.type, sc),
       };
     });
+  }
+
+  const LEVEL_NAME = { 1: '항상 가림', 2: '가리기 권장', 3: '경고만' };
+
+  /** 점수 근거 문장. 하한선 때문에 단계가 올라갔으면 그 사실도 적는다 */
+  function scoreTextOf(type, { S, C, score, level }) {
+    const base = `민감도 ${S} × 확신도 ${C} = ${score}`;
+    return levelFromScore(score) === level ? `${base} → ${LEVEL_NAME[level]}` : `${base} → ${TYPES[type].label}는 최소 '${LEVEL_NAME[level]}'`;
   }
 
   /** 경고 창에서 처음에 체크해 둘 항목: 반드시 가림 + 가리기 권장 (경고는 해제 상태) */
@@ -571,7 +625,7 @@
     return text.replace(/\[[^\[\]\s]{1,10}?\d+\]/g, (ph) => (ph in map ? map[ph] : ph));
   }
 
-  const api = { LEVEL, TYPES, NAME_WITH_OTHERS, detect, normalize, mask, restore, defaultSelected, placeholderFor, detectInTokens, tokensFromOcrLines, looksLikeKoreanName, _internal: { luhnOk, rrnChecksumOk, isValidBirth, isLeapYear } };
+  const api = { LEVEL, TYPES, NAME_WITH_OTHERS, levelFromScore, scoreOf, detect, normalize, mask, restore, defaultSelected, placeholderFor, detectInTokens, tokensFromOcrLines, looksLikeKoreanName, _internal: { luhnOk, rrnChecksumOk, isValidBirth, isLeapYear } };
 
   export const AIGateDetector = api;
   export default api;

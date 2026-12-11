@@ -250,3 +250,38 @@ test('운전면허 지역 코드(11~28)가 아니면 제외', () => {
 test('같은 숫자만 반복되는 번호는 카드번호 아님', () => {
   assert.ok(!types('0000 0000 0000 0000').some((t) => t.startsWith('CARD')));
 });
+
+// ── 위험도 S × C (PR 4)
+const first = (t, type) => D.detect(t).find((f) => !type || f.type === type);
+test('PPT 8쪽 예시: 카드 3×3=9 → 항상 가림', () => {
+  const f = first('4111 1111 1111 1111');
+  assert.deepEqual([f.S, f.C, f.score, f.level], [3, 3, 9, D.LEVEL.REQUIRED]);
+});
+test('주민번호: 체크섬이 맞으면 C=3, 안 맞아도 버리지 않고 C=2 (3×2=6 → 여전히 항상 가림)', () => {
+  const ok = first('8001011234560'); // 체크섬이 맞는 가짜 번호
+  const bad = first('900101-1234567');
+  assert.equal(ok.C, 3);
+  assert.deepEqual([bad.C, bad.score, bad.level], [2, 6, D.LEVEL.REQUIRED]);
+});
+test('여권: "여권" 단어가 있으면 3×2=6 항상 가림, 없으면 3×1=3 가리기 권장', () => {
+  assert.equal(first('여권번호 M12345678').level, D.LEVEL.REQUIRED);
+  assert.equal(first('코드 M12345678').level, D.LEVEL.RECOMMENDED);
+});
+test('전화·이메일은 형식만 있으면 2×1=2지만 하한선 때문에 가리기 권장', () => {
+  const f = first('010-1234-5678');
+  assert.deepEqual([f.score, f.level], [2, D.LEVEL.RECOMMENDED]);
+  assert.ok(f.scoreText.includes('최소'), f.scoreText);
+});
+test('이름 후보는 1×C ≤ 2 → 경고만', () => {
+  assert.equal(first('이름: 홍길동').level, D.LEVEL.WARN);
+  assert.equal(first('김민수 씨').level, D.LEVEL.WARN);
+});
+test('levelFromScore 경계값: 6/5/3/2', () => {
+  const L = D.LEVEL;
+  assert.deepEqual([6, 5, 3, 2].map(D.levelFromScore), [L.REQUIRED, L.RECOMMENDED, L.RECOMMENDED, L.WARN]);
+});
+test('모든 결과에 S·C·score·scoreText가 있고, 예전 confidence 문자열도 유지', () => {
+  for (const f of D.detect('김민수 씨 010-1234-5678 a@b.com 4111 1111 1111 1111 우울증')) {
+    assert.ok(f.S >= 1 && f.C >= 1 && f.score === f.S * f.C && f.scoreText && ['high', 'medium', 'low'].includes(f.confidence));
+  }
+});
