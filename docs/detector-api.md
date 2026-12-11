@@ -75,6 +75,7 @@ import { AIGateDetector as D } from './detector.js'; // 또는 import D from './
 
 - `text: string`
 - `options.customWords?: string[]` 사용자가 등록한 "지키고 싶은 단어"
+- `options.ablation?: 'regex'|'validate'|'full'` 평가 실험(E1) 전용. 평소에는 넘기지 않는다 (`'full'`)
 
 `Finding` 모양
 
@@ -177,3 +178,4 @@ Tesseract 결과(`[{ words:[{ text, bbox }] }]`)를 `detectInTokens`용 조각�
 | 5 문맥 가중 ✅ | `C` 값이 주변 단어로 바뀜, `contextWord`·`contextDir` 추가 | 없음 |
 | 6 치환 정확도 ✅ | 겉모양만 다른 같은 값은 같은 자리표시, 원문에 있는 자리표시 글자 번호는 건너뜀, `mask`·`placeholderFor` 번호 규칙 통일 | 없음 (`placeholderFor`에 선택 인자 추가) |
 | 7 복원 견고화 ✅ | `\[전화1\]`, `［전화1］`, `[전화 1]`, 여러 글자 노드로 나뉜 자리표시도 복원. `findPlaceholders`·`planRestore` 추가 | **C와 협의** (`content.js` 3번 구역 수정) |
+| 8 평가 ✅ | `npm run eval`(정밀도·재현율·속도·E1), `options.ablation` 추가, 결과는 `docs/eval-result.md` | 없음 |

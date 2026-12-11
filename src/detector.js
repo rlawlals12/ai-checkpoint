@@ -418,7 +418,12 @@
   /**
    * 글에서 개인정보를 찾는다.
    * @param {string} text
-   * @param {{customWords?: string[]}} options  사용자가 등록한 "지키고 싶은 정보"
+   * @param {{customWords?: string[], ablation?: 'regex'|'validate'|'full'}} options
+   *   customWords: 사용자가 등록한 "지키고 싶은 정보"
+   *   ablation:    비교 실험 E1(PPT 17쪽)용. 평소에는 넘기지 않는다 (= 'full')
+   *     'regex'    정규식만: 검증·문맥에서 탈락하는 후보도 확신도 1로 받아들이고, 문맥 가중도 하지 않는다
+   *     'validate' 정규식 + 검증: 문맥 가중(4단계)만 끈다
+   *     'full'     정규식 + 검증 + 문맥 (실제 동작)
    * @returns {Array<{id:string,type:string,label:string,level:number,S:number,C:number,score:number,scoreText:string,start:number,end:number,value:string,confidence:string}>}
    */
   function detect(text, options = {}) {
@@ -426,6 +431,7 @@
     const candidates = [];
     // 규칙은 정규화한 글(norm)에서 돌리고, 찾은 위치는 원문 위치로 되돌린다
     const { text: norm, index } = normalize(text);
+    const ablation = options.ablation || 'full';
     const add = (type, nStart, nEnd, extra) => {
       const start = index[nStart];
       const end = index[nEnd - 1] + 1;
@@ -440,12 +446,14 @@
           rule.regex.lastIndex++;
           continue;
         }
-        const ok = rule.accept(m, norm);
+        let ok = rule.accept(m, norm);
+        // E1 실험 'regex' 모드: 검증·문맥 조건에서 탈락했어도 "형식만 일치(C=1)"로 받아들인다
+        if (!ok && ablation === 'regex') ok = { C: 1 };
         if (!ok) continue;
         const value = rule.group ? m[rule.group] : m[0];
         const start = rule.group ? m.index + m[0].indexOf(value) : m.index;
         // 4단계 문맥 가중: 정규화한 글(norm) 기준 위치로 앞뒤 단어를 본다
-        const cx = applyContext(rule.type, ok.C, norm, start, start + value.length);
+        const cx = ablation === 'full' ? applyContext(rule.type, ok.C, norm, start, start + value.length) : { C: ok.C };
         add(rule.type, start, start + value.length, { kind: ok.kind, ...cx });
       }
     }
