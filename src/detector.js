@@ -518,13 +518,61 @@
   // ---------------------------------------------------------------------------
 
   /**
-   * 선택한 탐지 결과를 자리표시로 바꾼다. 같은 값은 같은 자리표시를 쓴다.
+   * 자리표시 모양: [태그 + 번호]. 태그는 숫자·공백·대괄호가 아닌 1~10글자 (예: [전화1], [면허번호2])
+   * PLACEHOLDER_PARTS는 태그와 번호를 나눠 읽을 때 쓴다.
+   */
+  const PLACEHOLDER_PARTS = /^\[([^\[\]\s\d]{1,10}?)(\d+)\]$/;
+  const PLACEHOLDER_IN_TEXT = /\[[^\[\]\s\d]{1,10}?\d+\]/g;
+
+  /**
+   * "같은 값"인지 비교할 열쇠. 겉모양이 달라도 같은 정보면 같은 열쇠가 나온다.
+   * - 숫자·구분자만 있는 값(전화·카드·주민번호 등)은 숫자만 남긴다: 010-1234-5678 = 01012345678 = ０１０ 1234 5678
+   * - 그 밖의 값은 정규화 후 앞뒤 공백을 지우고 소문자로: Minsu@Example.com = minsu@example.com
+   */
+  function valueKey(value) {
+    const n = normalize(String(value)).text.trim();
+    if (/^[\d\s.\-()+]+$/.test(n) && onlyDigits(n).length >= 7) return `#${onlyDigits(n)}`;
+    return n.toLowerCase();
+  }
+
+  /**
+   * 자리표시를 나눠 주는 담당. 글·사진·문서가 모두 이것을 거쳐서 번호 규칙이 하나로 유지된다.
+   * @param {Object} map  {자리표시: 원래값} — 새 자리표시가 생기면 여기에 추가된다
+   * @param {string} [sourceText]  가릴 원문. 원문에 이미 [전화1] 같은 글자가 있으면 그 번호는 건너뛴다
+   *                               (그래야 복원할 때 사용자가 직접 쓴 글자가 엉뚱한 값으로 바뀌지 않는다)
+   */
+  function createAssigner(map, sourceText = '') {
+    const keyToPh = new Map(); // 값 열쇠 → 자리표시
+    const used = new Set(); // 쓸 수 없는 자리표시 (이미 map에 있거나 원문에 글자로 있는 것)
+    for (const [ph, val] of Object.entries(map)) {
+      keyToPh.set(valueKey(val), ph);
+      used.add(ph);
+    }
+    for (const ph of String(sourceText).match(PLACEHOLDER_IN_TEXT) || []) used.add(ph);
+
+    return function assign(type, value) {
+      const key = valueKey(value);
+      const found = keyToPh.get(key);
+      if (found) return found; // 같은 값은 같은 자리표시
+      const tag = TYPES[type] ? TYPES[type].tag : '보호';
+      let n = 1;
+      while (used.has(`[${tag}${n}]`)) n++; // 비어 있는 가장 작은 번호
+      const ph = `[${tag}${n}]`;
+      used.add(ph);
+      keyToPh.set(key, ph);
+      map[ph] = value; // 복원할 때는 사용자가 쓴 원래 모양 그대로 보여준다
+      return ph;
+    };
+  }
+
+  /**
+   * 선택한 탐지 결과를 자리표시로 바꾼다. 같은 값(겉모양이 달라도)은 같은 자리표시를 쓴다.
    * selectedIds를 주면 그 항목만 가린다. 항상 가림(1등급)도 사용자가 확인 후 풀었다면 가리지 않는다.
    * selectedIds를 생략하면 1·2등급을 가린다.
    * @param {string} text
    * @param {Array} findings  detect() 결과
    * @param {Set<string>|string[]} selectedIds  가릴 항목 id (생략하면 1·2등급 전부)
-   * @param {Object} existingMap  이전 대화에서 쓴 {자리표시: 원래값} (번호를 이어서 매긴다)
+   * @param {Object} existingMap  이전 대화에서 쓴 {자리표시: 원래값} (번호를 이어서 매긴다). 직접 바꾸지 않는다
    * @returns {{masked:string, map:Object}}
    */
   function mask(text, findings, selectedIds, existingMap = {}) {
@@ -533,28 +581,14 @@
       .filter((f) => (selected ? selected.has(f.id) : f.level !== LEVEL.WARN))
       .sort((a, b) => a.start - b.start);
 
-    const map = { ...existingMap };
-    const valueToTag = {};
-    const counters = {};
-    for (const [ph, val] of Object.entries(map)) {
-      valueToTag[val] = ph;
-      const m = ph.match(/^\[(.+?)(\d+)\]$/);
-      if (m) counters[m[1]] = Math.max(counters[m[1]] || 0, Number(m[2]));
-    }
+    const map = { ...existingMap }; // 인자로 받은 map은 그대로 두고 복사본을 늘린다
+    const assign = createAssigner(map, text);
 
     let out = '';
     let cursor = 0;
     for (const f of targets) {
       out += text.slice(cursor, f.start);
-      let ph = valueToTag[f.value];
-      if (!ph) {
-        const tag = TYPES[f.type].tag;
-        counters[tag] = (counters[tag] || 0) + 1;
-        ph = `[${tag}${counters[tag]}]`;
-        valueToTag[f.value] = ph;
-        map[ph] = f.value;
-      }
-      out += ph;
+      out += assign(f.type, f.value);
       cursor = f.end;
     }
     out += text.slice(cursor);
@@ -646,19 +680,11 @@
 
   /**
    * 값 하나에 붙일 자리표시를 정한다. 사진·문서에서도 글과 같은 번호 체계를 쓰기 위한 함수.
-   * map은 {자리표시: 원래값} 이며, 새 자리표시가 생기면 map에 추가된다.
+   * map은 {자리표시: 원래값} 이며, 새 자리표시가 생기면 map에 추가된다. (mask와 같은 createAssigner를 쓴다)
+   * @param {string} [sourceText]  그 값이 들어 있던 원문 (있으면 원문에 글자로 있는 자리표시 번호를 피한다)
    */
-  function placeholderFor(type, value, map) {
-    for (const [ph, v] of Object.entries(map)) if (v === value) return ph;
-    const tag = TYPES[type] ? TYPES[type].tag : '보호';
-    let n = 0;
-    for (const ph of Object.keys(map)) {
-      const m = ph.match(/^\[(.+?)(\d+)\]$/);
-      if (m && m[1] === tag) n = Math.max(n, Number(m[2]));
-    }
-    const ph = `[${tag}${n + 1}]`;
-    map[ph] = value;
-    return ph;
+  function placeholderFor(type, value, map, sourceText = '') {
+    return createAssigner(map, sourceText)(type, value);
   }
 
   /** 자리표시를 원래 값으로 되돌린다 (내 화면 표시용) */
@@ -667,7 +693,7 @@
     return text.replace(/\[[^\[\]\s]{1,10}?\d+\]/g, (ph) => (ph in map ? map[ph] : ph));
   }
 
-  const api = { LEVEL, TYPES, NAME_WITH_OTHERS, levelFromScore, scoreOf, detect, normalize, mask, restore, defaultSelected, placeholderFor, detectInTokens, tokensFromOcrLines, looksLikeKoreanName, _internal: { luhnOk, rrnChecksumOk, isValidBirth, isLeapYear } };
+  const api = { LEVEL, TYPES, NAME_WITH_OTHERS, levelFromScore, scoreOf, detect, normalize, mask, restore, defaultSelected, placeholderFor, detectInTokens, tokensFromOcrLines, looksLikeKoreanName, _internal: { valueKey, luhnOk, rrnChecksumOk, isValidBirth, isLeapYear } };
 
   export const AIGateDetector = api;
   export default api;

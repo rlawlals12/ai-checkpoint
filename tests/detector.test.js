@@ -313,3 +313,38 @@ test('찾은 값 안의 글자는 단서로 보지 않음', () => {
 test('단서 단어가 멀리(20자 밖) 있으면 반영하지 않음', () => {
   assert.equal(first('연락처는 아래에 적었습니다 그리고 이것저것 많이 썼어요 010-1234-5678').C, 1);
 });
+
+// ── 치환 정확도 (PR 6)
+test('겉모양만 다른 같은 번호는 같은 자리표시', () => {
+  const t = '010-1234-5678 그리고 01012345678 또 ０１０ 1234 5678';
+  assert.equal(D.mask(t, D.detect(t)).masked, '[전화1] 그리고 [전화1] 또 [전화1]');
+});
+test('이메일은 대소문자가 달라도 같은 자리표시', () => {
+  const t = 'Minsu@Example.com, minsu@example.com';
+  assert.equal(D.mask(t, D.detect(t)).masked, '[이메일1], [이메일1]');
+});
+test('복원하면 처음 나온 모양으로 보여줌', () => {
+  const t = '010-1234-5678 / 01012345678';
+  const { masked, map } = D.mask(t, D.detect(t));
+  assert.equal(D.restore(masked, map), '010-1234-5678 / 010-1234-5678');
+});
+test('원문에 이미 [전화1]이라는 글자가 있으면 그 번호는 건너뜀', () => {
+  const t = '양식에는 [전화1]이라고 쓰고, 내 번호는 010-1234-5678';
+  const { masked, map } = D.mask(t, D.detect(t));
+  assert.equal(masked, '양식에는 [전화1]이라고 쓰고, 내 번호는 [전화2]');
+  assert.equal(D.restore(masked, map), '양식에는 [전화1]이라고 쓰고, 내 번호는 010-1234-5678'); // 직접 쓴 글자는 그대로
+});
+test('placeholderFor도 같은 규칙 (사진·문서용)', () => {
+  const map = {};
+  assert.equal(D.placeholderFor('PHONE', '010-1234-5678', map), '[전화1]');
+  assert.equal(D.placeholderFor('PHONE', '01012345678', map), '[전화1]');
+  assert.equal(D.placeholderFor('PHONE', '010-9999-9999', map, '표에 [전화2] 칸'), '[전화3]');
+});
+test('mask는 넘겨받은 map을 바꾸지 않음', () => {
+  const prev = { '[전화1]': '010-1111-2222' };
+  D.mask('010-3333-4444', D.detect('010-3333-4444'), null, prev);
+  assert.deepEqual(prev, { '[전화1]': '010-1111-2222' });
+});
+test('짧은 숫자는 숫자만 비교하지 않음 (101동 ≠ 1-01동)', () => {
+  assert.notEqual(D._internal.valueKey('101'), D._internal.valueKey('1-01'));
+});
