@@ -1,0 +1,126 @@
+# 탐지기 함수 설명서 (`src/detector.js`)
+
+> 담당: A (신민혁) · 사용하는 곳: B `image.js`·`files.js`, C `content.js`·`ui.js`
+> 이 문서의 필드 이름·모양을 바꿀 때는 **이 문서를 먼저 고치는 PR**을 올리고 B·C에게 알린다.
+
+가져오기
+
+```js
+import * as D from './detector.js'
+import { judge } from './policy.js'
+```
+
+## 공통 약속
+
+1. **위치(`start`, `end`)는 항상 사용자가 쓴 원문 기준**이다. (`text.slice(start, end) === value`)
+   정규화 등 내부 처리를 추가해도 이 약속은 유지한다.
+2. 결과 배열은 `start` 오름차순이고, **서로 겹치지 않는다.** (겹치면 우선순위가 높은 유형만 남김)
+3. 자리표시 대응표 `map`은 `{ '[전화1]': '010-1234-5678' }` 모양이다. 글·사진·문서가 **같은 map을 함께 쓴다.**
+   map은 탭 메모리에만 두고 저장하지 않는다.
+4. 탐지기는 화면(DOM)·네트워크를 쓰지 않는다. Node(Vitest)에서도 그대로 돌아간다.
+
+## 상수 (policy.js)
+
+### `LEVEL`
+| 이름 | 값 | 화면 표시 | 처음 체크 상태 |
+| --- | --- | --- | --- |
+| `REQUIRED` | 1 | ▲ 항상 가림 | 켜짐 · 끄려면 확인 한 번 더 |
+| `RECOMMENDED` | 2 | ● 가리기 권장 | 켜짐 · 1클릭 해제 |
+| `WARN` | 3 | ○ 경고만 | 꺼짐 · 1클릭으로 켬 |
+
+### `TYPES`
+유형 코드 → `{ label, tag, level, reason }`
+
+| 코드 | label | 자리표시 tag | 기본 level |
+| --- | --- | --- | --- |
+| `SECRET` | 비밀키·비밀번호 | 비밀키 | 1 |
+| `RRN` | 주민등록번호 | 주민번호 | 1 |
+| `DRIVER` | 운전면허번호 | 면허번호 | 1 |
+| `PASSPORT` | 여권번호 | 여권번호 | 1 |
+| `CARD` | 카드번호 | 카드 | 1 |
+| `ACCOUNT` | 계좌번호 | 계좌 | 1 |
+| `PHONE` | 전화번호 | 전화 | 2 |
+| `EMAIL` | 이메일 | 이메일 | 2 |
+| `ADDRESS` | 주소 | 주소 | 2 |
+| `CUSTOM` | 등록한 정보 | 보호 | 2 |
+| `NAME` | 이름(추정) | 이름 | 3 |
+| `HEALTH` | 건강 정보 | 건강 | 3 |
+
+> 사진의 `GPS`·`EXIF`, 문서의 숨은 글자 등은 B·문서 엔진이 직접 만드는 항목이라 `TYPES`에 없다.
+> 화면은 `TYPES[type]`이 없을 수 있다고 보고 처리해야 한다.
+
+## 함수
+
+### `detect(text, options?) → Finding[]`
+글에서 개인정보를 찾는다.
+
+- `text: string`
+- `options.customWords?: string[]` 사용자가 등록한 "지키고 싶은 단어"
+
+`Finding` 모양
+
+| 필드 | 타입 | 설명 |
+| --- | --- | --- |
+| `id` | string | 이번 결과 안에서만 유일 (`'f0'`, `'f1'`…). 선택 상태를 주고받을 때 쓴다 |
+| `type` | string | `TYPES`의 코드 |
+| `label` | string | 화면 표시용 이름. 비밀키는 `'비밀키·비밀번호 · GitHub 토큰'`처럼 종류가 붙음 (policy.js의 judge가 붙임 · detect 결과에는 없음)| 
+| `level` | 1·2·3 | `LEVEL` 값 (policy.js의 judge가 붙임 · detect 결과에는 없음)| 
+| `reason` | string | 가린 이유 한 줄 (policy.js의 judge가 붙임 · detect 결과에는 없음)| 
+| `start`, `end` | number | 원문 위치 (`end`는 포함 안 함) |
+| `value` | string | 찾은 원래 값 |
+| `confidence` | `'high'`·`'medium'`·`'low'` | 확신도 |
+| `kind` | string? | 비밀키 세부 종류 (없을 수 있음) |
+
+```js
+D.detect('연락처 010-1234-5678');
+// [{ id:'f0', type:'PHONE', start:4, end:17, value:'010-1234-5678', confidence:'high' }]
+// label·level·reason은 policy.judge()를 거치면 붙는다
+```
+
+### `defaultSelected(findings) → string[]` (policy.js)
+검문 화면에서 처음에 체크해 둘 `id` 목록 (경고만 단계는 빠짐).
+
+### `mask(text, findings, selectedIds?, existingMap?) → { masked, map }`
+고른 항목을 자리표시로 바꾼다.
+
+- `selectedIds` 생략(`null`/`undefined`) → 1·2단계 전부 가림. **빈 배열 `[]`이면 아무것도 가리지 않음.**
+- `existingMap` 이전에 쓴 map. 번호를 이어서 매기고, 같은 값은 같은 자리표시를 다시 쓴다.
+- 돌려주는 `map`은 `existingMap`을 복사해 늘린 **새 객체**다. (인자를 직접 바꾸지 않음)
+
+```js
+const f = judge(D.detect('010-1234-5678'));
+D.mask('010-1234-5678', f, null, { '[전화1]': '010-0000-0000' });
+// { masked: '[전화2]', map: { '[전화1]': '010-0000-0000', '[전화2]': '010-1234-5678' } }
+```
+
+### `placeholderFor(type, value, map) → string`
+값 하나의 자리표시를 정한다 (사진·문서용). **`map`을 직접 바꾼다** (새 자리표시를 추가).
+
+### `restore(text, map) → string`
+글 속 자리표시를 원래 값으로 되돌린다. map에 없는 자리표시는 그대로 둔다.
+화면 복원(`content.js` 3번 구역)은 같은 자리표시 모양 `/\[[^\[\]\s]{1,10}?\d+\]/`를 쓴다.
+
+### `detectInTokens(tokens, options?) → (Finding & { boxes })[]`
+위치가 있는 글자 조각(OCR 단어, PDF 글자)을 이어 붙여 검사하고, 가릴 상자를 계산한다.
+
+- `tokens: { text, box:{x0,y0,x1,y1}, sep?, widthOf? }[]`
+  - `sep` 이 조각 뒤에 붙일 구분자 (`' '` 기본, `''`, `'\n'`)
+  - `widthOf(str)` 실제 글꼴 폭을 잴 수 있으면 넘김 (없으면 글자 폭 어림값)
+- `boxes` 같은 줄은 하나로 합친 `{x0,y0,x1,y1}[]`
+
+### `tokensFromOcrLines(lines) → tokens`
+Tesseract 결과(`[{ words:[{ text, bbox }] }]`)를 `detectInTokens`용 조각으로 바꾼다. 글자 사이 간격으로 띄어쓰기를 다시 정한다.
+
+### `looksLikeKoreanName(str) → boolean`
+표의 '이름' 칸 값이 한국 이름처럼 보이는지 (문서 엔진용).
+
+## 바뀔 예정 (A파트 PR 순서)
+
+| PR | 바뀌는 것 | 다른 파트 영향 |
+| --- | --- | --- |
+| 2 정규화 | 전각·긴 하이픈·하이픈 주변 공백도 찾음 | 없음 (위치는 원문 기준 유지) |
+| 3 검증 강화 | 날짜 확인 정확해짐 | 없음 |
+| 4 위험도 S×C | `Finding`에 `score`, `S`, `C` **추가**. `level`이 점수로 정해짐 | 화면에서 점수 근거 표시 가능 (기존 필드는 유지) |
+| 5 문맥 가중 | `C` 값이 주변 단어로 바뀜 | 없음 |
+| 6 치환 정확도 | `010-1234-5678`과 `01012345678`이 같은 자리표시 | 없음 |
+| 7 복원 견고화 | `\[전화1\]`, `[전화 1]`, 쪼개진 자리표시도 복원 | **C와 협의** (`content.js` 수정) |
