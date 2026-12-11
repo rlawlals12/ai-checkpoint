@@ -1,6 +1,6 @@
 # 탐지기 함수 설명서 (`src/detector.js`)
 
-> 담당: A (신민혁) · 사용하는 곳: B `image-utils.js`·`files.js`, C `content.js`·`ui.js`
+> 담당: A (신민혁) · 사용하는 곳: B `image.js`·`files.js`, C `content.js`·`ui.js`
 > 이 문서의 필드 이름·모양을 바꿀 때는 **이 문서를 먼저 고치는 PR**을 올리고 B·C에게 알린다.
 
 가져오기
