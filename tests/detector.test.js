@@ -182,3 +182,46 @@ test('이전 대화의 자리표시 번호를 이어서 씀', () => {
   assert.equal(masked, '새 번호 [전화2], 예전 번호 [전화1]');
 });
 
+// ── 정규화 (PR 2)
+test('전각 숫자·기호도 찾고, 값은 원문 그대로 돌려줌', () => {
+  assert.deepEqual(types('연락처 ０１０-１２３４-５６７８'), ['PHONE:０１０-１２３４-５６７８']);
+  assert.deepEqual(types('메일 ｍｉｎｓｕ＠ｅｘａｍｐｌｅ．ｃｏｍ'), ['EMAIL:ｍｉｎｓｕ＠ｅｘａｍｐｌｅ．ｃｏｍ']);
+});
+test('여러 가지 대시(– — −)를 하이픈으로 봄', () => {
+  assert.deepEqual(types('010–1234–5678'), ['PHONE:010–1234–5678']);
+  assert.deepEqual(types('900101—1234567'), ['RRN:900101—1234567']);
+  assert.deepEqual(types('국민은행 123456−01−123456'), ['ACCOUNT:123456−01−123456']);
+});
+test('하이픈 앞뒤 공백이 있어도 찾음', () => {
+  assert.deepEqual(types('전화 010 - 1234 - 5678'), ['PHONE:010 - 1234 - 5678']);
+  assert.deepEqual(types('주민번호 900101 - 1234567'), ['RRN:900101 - 1234567']);
+});
+test('보이지 않는 글자를 끼워 넣어도 찾음', () => {
+  assert.deepEqual(types('010​-1234-‍5678'), ['PHONE:010​-1234-‍5678']);
+});
+test('위치(start·end)는 원문 기준: text.slice(start, end) === value', () => {
+  const text = '앞 ０１０ - １２３４ - ５６７８ 뒤 a​@b.com';
+  for (const f of D.detect(text)) assert.equal(text.slice(f.start, f.end), f.value);
+});
+test('정규화한 원문도 가리기·되돌리기가 그대로 됨', () => {
+  const text = '연락처 ０１０–１２３４–５６７８ 입니다';
+  const { masked, map } = D.mask(text, D.detect(text));
+  assert.equal(masked, '연락처 [전화1] 입니다');
+  assert.equal(D.restore(masked, map), text);
+});
+test('normalize: 위치 대응표', () => {
+  const r = D.normalize('０1 - 2​3');
+  assert.equal(r.text, '01-23');
+  assert.deepEqual(r.index, [0, 1, 3, 5, 7, 8]);
+});
+test('사용자 등록 단어도 전각으로 써도 찾음', () => {
+  assert.deepEqual(types('프로젝트 ＡＢＣ 기밀', { customWords: ['ABC'] }), ['CUSTOM:ＡＢＣ']);
+});
+test('숫자 사이가 아닌 하이픈 주변 공백은 그대로 (일반 문장 영향 없음)', () => {
+  assert.equal(D.normalize('가 - 나').text, '가 - 나');
+});
+test('OCR 조각 위치 계산은 정규화 후에도 그대로', () => {
+  const f = D.detectInTokens([{ text: '전화 ０１０-１２３４-５６７８', box: { x0: 0, y0: 0, x1: 100, y1: 10 }, sep: '\n' }]);
+  assert.equal(f[0].type, 'PHONE');
+  assert.equal(f[0].boxes[0].x1, 100);
+});
