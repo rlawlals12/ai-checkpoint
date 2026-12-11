@@ -1,6 +1,6 @@
 # 탐지기 함수 설명서 (`src/detector.js`)
 
-> 담당: A (신민혁) · 사용하는 곳: B `image-utils.js`·`files.js`, C `content.js`·`ui.js`
+> 담당: A (신민혁) · 사용하는 곳: B `image.js`·`files.js`, C `content.js`·`ui.js`
 > 이 문서의 필드 이름·모양을 바꿀 때는 **이 문서를 먼저 고치는 PR**을 올리고 B·C에게 알린다.
 
 가져오기
@@ -28,22 +28,39 @@ import { AIGateDetector as D } from './detector.js'; // 또는 import D from './
 | `WARN` | 3 | ○ 경고만 | 꺼짐 · 1클릭으로 켬 |
 
 ### `TYPES`
-유형 코드 → `{ label, tag, level, reason }`
+유형 코드 → `{ label, tag, S, floor?, level, reason }`
 
-| 코드 | label | 자리표시 tag | 기본 level |
-| --- | --- | --- | --- |
-| `SECRET` | 비밀키·비밀번호 | 비밀키 | 1 |
-| `RRN` | 주민등록번호 | 주민번호 | 1 |
-| `DRIVER` | 운전면허번호 | 면허번호 | 1 |
-| `PASSPORT` | 여권번호 | 여권번호 | 1 |
-| `CARD` | 카드번호 | 카드 | 1 |
-| `ACCOUNT` | 계좌번호 | 계좌 | 1 |
-| `PHONE` | 전화번호 | 전화 | 2 |
-| `EMAIL` | 이메일 | 이메일 | 2 |
-| `ADDRESS` | 주소 | 주소 | 2 |
-| `CUSTOM` | 등록한 정보 | 보호 | 2 |
-| `NAME` | 이름(추정) | 이름 | 3 |
-| `HEALTH` | 건강 정보 | 건강 | 3 |
+- `S` 민감도(1~3). 위험도 점수 = `S × C`
+- `floor` 이 유형이 내려갈 수 있는 가장 약한 단계 (PPT 3쪽 유형별 단계를 지키기 위한 하한선)
+- `level` 대표 단계. 실제 결과의 단계는 `detect()`가 점수로 정한다 (점수 없이 쓰는 문서 엔진 표 이름 칸 등에서만 사용)
+
+| 코드 | label | 자리표시 tag | S | floor |
+| --- | --- | --- | --- | --- |
+| `SECRET` | 비밀키·비밀번호 | 비밀키 | 3 | |
+| `RRN` | 주민등록번호 | 주민번호 | 3 | |
+| `DRIVER` | 운전면허번호 | 면허번호 | 3 | |
+| `PASSPORT` | 여권번호 | 여권번호 | 3 | |
+| `CARD` | 카드번호 | 카드 | 3 | |
+| `ACCOUNT` | 계좌번호 | 계좌 | 3 | |
+| `PHONE` | 전화번호 | 전화 | 2 | 권장 |
+| `EMAIL` | 이메일 | 이메일 | 2 | 권장 |
+| `ADDRESS` | 주소 | 주소 | 2 | 권장 |
+| `CUSTOM` | 등록한 정보 | 보호 | 2 | 권장 |
+| `NAME` | 이름(추정) | 이름 | 1 | |
+| `HEALTH` | 건강 정보 | 건강 | 1 | |
+
+### 위험도 (PPT 8쪽)
+
+| 확신도 C | 의미 |
+| --- | --- |
+| 3 | 형식 + 검증 통과 (주민번호 체크섬, 카드 Luhn, 면허 지역 코드, 비밀키 고유 접두어) |
+| 2 | 형식 + 문맥 단서 ('계좌'·'여권'·'이름:' 등, 시·군·구부터 번지까지 갖춘 주소) |
+| 1 | 형식만 일치 |
+
+점수 6 이상 → 항상 가림 · 3~5 → 가리기 권장 · 2 이하 → 경고만. 그 뒤 `floor`보다 약하면 `floor`로 올린다.
+
+- `levelFromScore(score) → 1·2·3`
+- `scoreOf(type, C) → { S, C, score, level }`
 
 > 사진의 `GPS`·`EXIF`, 문서의 숨은 글자 등은 B·문서 엔진이 직접 만드는 항목이라 `TYPES`에 없다.
 > 화면은 `TYPES[type]`이 없을 수 있다고 보고 처리해야 한다.
@@ -67,12 +84,17 @@ import { AIGateDetector as D } from './detector.js'; // 또는 import D from './
 | `reason` | string | 가린 이유 한 줄 |
 | `start`, `end` | number | 원문 위치 (`end`는 포함 안 함) |
 | `value` | string | 찾은 원래 값 |
-| `confidence` | `'high'`·`'medium'`·`'low'` | 확신도 |
+| `S` | 1~3 | 민감도 |
+| `C` | 1~3 | 확신도 |
+| `score` | number | `S × C` |
+| `scoreText` | string | 근거 한 줄 (예: `민감도 3 × 확신도 3 = 9 → 항상 가림`) |
+| `confidence` | `'high'`·`'medium'`·`'low'` | `C`의 예전 표기 (3·2·1). 새 코드는 `C`를 쓴다 |
 | `kind` | string? | 비밀키 세부 종류 (없을 수 있음) |
 
 ```js
 D.detect('연락처 010-1234-5678');
-// [{ id:'f0', type:'PHONE', label:'전화번호', level:2, reason:'…', start:4, end:17, value:'010-1234-5678', confidence:'high' }]
+// [{ id:'f0', type:'PHONE', label:'전화번호', level:2, S:2, C:1, score:2,
+//    scoreText:"민감도 2 × 확신도 1 = 2 → 전화번호는 최소 '가리기 권장'", reason:'…', start:4, end:17, value:'010-1234-5678', confidence:'low' }]
 ```
 
 ### `normalize(text) → { text, index }`
@@ -128,7 +150,7 @@ Tesseract 결과(`[{ words:[{ text, bbox }] }]`)를 `detectInTokens`용 조각�
 | --- | --- | --- |
 | 2 정규화 ✅ | 전각·긴 하이픈·하이픈 주변 공백·보이지 않는 글자도 찾음 | 없음 (위치는 원문 기준 유지) |
 | 3 검증 강화 ✅ | 없는 날짜(2월 31일)·미래 생년월일·윤년, 면허 지역 코드(11~28), 같은 숫자 반복 카드번호를 걸러냄 | 없음 |
-| 4 위험도 S×C | `Finding`에 `score`, `S`, `C` **추가**. `level`이 점수로 정해짐 | 화면에서 점수 근거 표시 가능 (기존 필드는 유지) |
+| 4 위험도 S×C ✅ | `Finding`에 `S`, `C`, `score`, `scoreText` **추가**. `level`이 점수로 정해짐. 여권번호는 '여권' 단어가 없으면 가리기 권장으로 내려감 | 화면에서 `scoreText`로 근거 표시 가능 (기존 필드는 유지) |
 | 5 문맥 가중 | `C` 값이 주변 단어로 바뀜 | 없음 |
 | 6 치환 정확도 | `010-1234-5678`과 `01012345678`이 같은 자리표시 | 없음 |
 | 7 복원 견고화 | `\[전화1\]`, `[전화 1]`, 쪼개진 자리표시도 복원 | **C와 협의** (`content.js` 수정) |
