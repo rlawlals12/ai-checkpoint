@@ -348,3 +348,41 @@ test('mask는 넘겨받은 map을 바꾸지 않음', () => {
 test('짧은 숫자는 숫자만 비교하지 않음 (101동 ≠ 1-01동)', () => {
   assert.notEqual(D._internal.valueKey('101'), D._internal.valueKey('1-01'));
 });
+
+// ── 복원 견고화 (PR 7)
+const MAP = { '[전화1]': '010-1234-5678', '[이름1]': '홍길동' };
+test('AI가 조금 바꿔 쓴 자리표시도 복원 (\\[ \\], 전각 괄호, 안쪽 띄어쓰기)', () => {
+  assert.equal(D.restore('\\[전화1\\]로 연락', MAP), '010-1234-5678로 연락');
+  assert.equal(D.restore('［전화1］로 연락', MAP), '010-1234-5678로 연락');
+  assert.equal(D.restore('[전화 1] / [ 이름1 ]', MAP), '010-1234-5678 / 홍길동');
+  assert.equal(D.restore('**[이름1]** 님', MAP), '**홍길동** 님');
+});
+test('map에 없는 자리표시와 링크 모양 글은 그대로', () => {
+  assert.equal(D.restore('[전화2] [링크](https://a.b) [1]', MAP), '[전화2] [링크](https://a.b) [1]');
+});
+test('findPlaceholders: 실제 차지한 범위를 돌려줌', () => {
+  const t = '번호 \\[전화1\\] 끝';
+  const [p] = D.findPlaceholders(t, MAP);
+  assert.equal(t.slice(p.start, p.end), '\\[전화1\\]');
+  assert.equal(p.placeholder, '[전화1]');
+});
+test('planRestore: 한 조각 안의 자리표시', () => {
+  const [a] = D.planRestore(['답변: [전화1]로'], MAP);
+  assert.equal(a.restored, '답변: 010-1234-5678로');
+  assert.deepEqual(a.restoredSpans, [[4, 17]]);
+  assert.deepEqual(a.maskedSpans, [[4, 9]]);
+});
+test('planRestore: 여러 조각에 걸친 자리표시 ("[전" + "화" + "1]로")', () => {
+  const plan = D.planRestore(['답변: [전', '화', '1]로 연락'], MAP);
+  assert.deepEqual(plan.map((p) => p.restored), ['답변: 010-1234-5678', '', '로 연락']);
+  assert.equal(plan.map((p) => p.restored).join(''), '답변: 010-1234-5678로 연락');
+  assert.deepEqual(plan[0].restoredSpans, [[4, 17]]);
+  assert.deepEqual(plan[2].maskedSpans, [[0, 2]]); // 가림 보기 때는 '1]' 부분에도 밑줄
+});
+test('planRestore: 바꿀 것이 없으면 null', () => {
+  assert.equal(D.planRestore(['그냥 글', '입니다'], MAP), null);
+});
+test('planRestore: 조각을 다시 이으면 restore()와 같은 결과', () => {
+  const segs = ['[이', '름1] 님, ', '[전화', ' 1]', '로 연락'];
+  assert.equal(D.planRestore(segs, MAP).map((p) => p.restored).join(''), D.restore(segs.join(''), MAP));
+});
