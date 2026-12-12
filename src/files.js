@@ -9,7 +9,7 @@
  * 자리표시 번호(map)는 글·사진·문서가 함께 쓴다. 그래야 답변 속 [이름1]을 어디서 왔든 복원할 수 있다.
  */
 import { AIGateDetector } from './detector.js';
-import { AIGateImage } from './image-utils.js';
+import { AIGateImage } from './image.js';
 import { AIGateUI } from './ui.js';
 
   const DOC_EXT = new Set(['pdf', 'docx', 'pptx', 'xlsx', 'hwpx']);

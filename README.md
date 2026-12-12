@@ -83,7 +83,7 @@ ai-checkpoint/
 │  ├─ content.js          보내기·첨부 가로채기, 답변 복원, 보호 꺼짐 감시 (사이트 목록 SITES)
 │  ├─ ui.js               경고 창 전부 (Figma ①②④) — Shadow DOM
 │  ├─ files.js            보낼 파일 분류 → 검사 → 결과 화면 → 가린 파일
-│  ├─ image-utils.js      사진 GPS·EXIF, 회전·흑백·대비 보정, 가린 사진 만들기
+│  ├─ image.js      사진 GPS·EXIF, 회전·흑백·대비 보정, 가린 사진 만들기
 │  ├─ draw.js             검은 박스 + 흰 글씨 [이름1] 그리기 (사진·PDF 공용)
 │  ├─ ocr.js              사진 글자 읽기 (Tesseract.js)
 │  └─ doc-engine.js       문서 엔진 (PDF·Word·PPT·Excel·hwpx)
