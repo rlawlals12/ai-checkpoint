@@ -90,6 +90,7 @@ import { AIGateDetector } from './detector.js';
     .fail { display: flex; flex-direction: column; gap: 4px; background: #FEE2E2; border: 1px solid #DC2626; border-radius: 10px; padding: 12px 14px; color: #B42318; font-size: 13px; }
     .fail span { font-size: 12px; color: #7F1D1D; }
     .note.warn { color: #9A6700; }
+    .caution { background: #FFF7E6; border: 1px solid #F5B94A; border-radius: 10px; padding: 10px 12px; color: #8A4B00; font-size: 12px; line-height: 1.5; }
     .ok { font-size: 13px; color: #15803D; margin: 0; }
     label.inc { display: flex; gap: 10px; align-items: center; font-size: 13px; }
     .spinner { padding: 22px 24px; font-size: 14px; color: #374151; display: flex; gap: 10px; align-items: center; }
@@ -380,6 +381,8 @@ import { AIGateDetector } from './detector.js';
         } else if (e.supported) {
           children.push(el('p', { class: 'ok', text: '찾은 개인정보가 없어요.' }));
         }
+        // 글자를 제대로 못 읽었을 수 있다는 경고 (OCR 품질 점검) — 조용히 넘어가지 않도록 눈에 띄게
+        for (const w of e.warnings || []) children.push(el('div', { class: 'caution', role: 'alert', text: `⚠️ ${w}` }));
         for (const n of e.notes || []) children.push(el('p', { class: `note ${e.supported ? '' : 'warn'}`, text: `※ ${n}` }));
         if (!e.supported) {
           const sw = toggle(false, false, (on) => (on ? include.add(i) : include.delete(i)));

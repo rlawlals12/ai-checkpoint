@@ -9,6 +9,7 @@
  */
 import { AIGateDetector } from './detector.js';
 import { AIGateDraw } from './draw.js';
+import { assessOcr } from './ocr-result.js';
 
   /**
    * JPEG의 EXIF와 GPS 정보 유무를 확인한다.
@@ -101,7 +102,7 @@ import { AIGateDraw } from './draw.js';
   function unscaleLines(lines, scale) {
     if (scale === 1) return lines;
     const s = (b) => ({ x0: b.x0 / scale, y0: b.y0 / scale, x1: b.x1 / scale, y1: b.y1 / scale });
-    return lines.map((l) => ({ ...l, bbox: l.bbox && s(l.bbox), words: l.words.map((w) => ({ ...w, bbox: s(w.bbox) })) }));
+    return lines.map((l) => ({ ...l, bbox: l.bbox && s(l.bbox), words: l.words.map((w) => ({ ...w, bbox: s(w.bbox) })) })); // 확신도 등 다른 값은 그대로
   }
 
   /** OCR 요청. 확장 프로그램의 오프스크린 문서에서 Tesseract.js로 실행한다. */
@@ -137,13 +138,28 @@ import { AIGateDraw } from './draw.js';
     } else if (exif.hasExif) {
       findings.push({ id: 'exif', type: 'EXIF', label: '사진 숨은 정보(EXIF)', level: D.LEVEL.RECOMMENDED, value: file.name || '사진', reason: '촬영 기기·시간 같은 정보가 들어 있어요. 다시 저장하면서 지워요', boxes: [] });
     }
+    let ocrQuality = null;
     if (ocr.available) {
       const found = D.detectInTokens(D.tokensFromOcrLines(ocr.lines), detectorOptions);
       found.forEach((f, i) => findings.push({ ...f, id: `o${i}` }));
+
+      // 글자를 제대로 읽었는지 점검: "이름:" 같은 항목 이름 옆에서 아무것도 못 찾은 자리는 '읽기 불확실'로 가려 둔다
+      ocrQuality = assessOcr(ocr.lines, found);
+      ocrQuality.unsure.forEach((u, i) =>
+        findings.push({
+          id: `u${i}`,
+          type: 'UNSURE',
+          label: `읽기 불확실 · '${u.label}' 옆 글자`,
+          level: D.LEVEL.RECOMMENDED, // 처음에 켜 둠 (덜 가리는 것보다 더 가리는 게 안전), 1클릭으로 풀 수 있음
+          value: u.value,
+          reason: `'${u.label}' 옆 글자를 제대로 읽지 못했어요. 개인정보일 수 있어 가려 두었어요`,
+          boxes: u.boxes,
+        })
+      );
     }
     // TODO(모델): 얼굴 검출(MediaPipe 등) 결과도 boxes가 있는 항목으로 추가할 수 있다.
 
-    return { file, previewUrl: dataUrl, exif, ocrAvailable: !!ocr.available, ocrError: ocr.error, findings };
+    return { file, previewUrl: dataUrl, exif, ocrAvailable: !!ocr.available, ocrError: ocr.error, ocrQuality, findings };
   }
 
   /**

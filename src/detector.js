@@ -704,7 +704,12 @@
         const w = x1 - x0;
         const from = measure(str.slice(0, s - sp.start)) / total;
         const to = measure(str.slice(0, e - sp.start)) / total;
-        parts.push({ x0: x0 + w * from, x1: x0 + w * to, y0, y1 });
+        // 조각의 일부만 가릴 때는 글자 폭이 어림값이라 경계가 어긋날 수 있다 (실제로 ":900101-…"의 '9'가 삐져나옴).
+        // 잘린 쪽을 글자 반 칸(높이의 절반)만큼 넉넉하게 덮되, 이 조각 밖으로는 넘어가지 않는다.
+        const slack = (y1 - y0) * 0.5;
+        const px0 = from > 0 ? Math.max(x0, x0 + w * from - slack) : x0 + w * from;
+        const px1 = to < 1 ? Math.min(x1, x0 + w * to + slack) : x0 + w * to;
+        parts.push({ x0: px0, x1: px1, y0, y1 });
       }
       // 같은 줄(세로로 겹치는) 조각끼리 하나의 상자로 합친다
       const boxes = [];
