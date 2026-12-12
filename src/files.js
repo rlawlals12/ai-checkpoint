@@ -52,7 +52,16 @@ import { AIGateUI } from './ui.js';
         if (kind === 'image') {
           const r = await IMG.analyzeImage(file, { customWords });
           const notes = r.ocrAvailable ? [] : ['사진 속 글자를 읽지 못해 위치 정보만 확인했어요.'];
-          out.push({ file, kind, supported: true, findings: r.findings, notes, previewUrl: r.previewUrl, ocrFailed: !r.ocrAvailable });
+          // 글자는 읽었지만 흐려서 제대로 못 읽었을 수 있을 때: 결과 화면에 눈에 띄는 경고를 띄운다
+          const warnings = [];
+          const q = r.ocrQuality;
+          if (q && q.lowQuality) {
+            warnings.push(`사진이 흐리거나 기울어서 글자를 제대로 읽지 못한 부분이 많아요 (평균 확신도 ${Math.round(q.avgConfidence)}%). 개인정보를 놓쳤을 수 있으니, 가린 사진 미리보기를 꼭 확인하세요.`);
+          }
+          if (q && q.unsure.length) {
+            warnings.push(`${q.unsure.map((u) => `'${u.label}'`).join(', ')} 옆 글자를 제대로 읽지 못해 가려 두었어요. 개인정보가 아니면 풀어도 돼요.`);
+          }
+          out.push({ file, kind, supported: true, findings: r.findings, notes, warnings, previewUrl: r.previewUrl, ocrFailed: !r.ocrAvailable });
         } else if (DOC_EXT.has(kind)) {
           const dataUrl = await IMG.fileToDataUrl(file);
           const res = await send({ type: 'DOC_ANALYZE', name: file.name, dataUrl, customWords });
