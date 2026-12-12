@@ -231,6 +231,15 @@ export function generateDataset({ seed = 20261211, perType = 80, negatives = 150
     out.push({ text, labels, group: '섞임' });
   }
 
+  // 3-1) 낯선 묶음 모양의 카드번호 (#18 리뷰에서 나온 예시, 은행 단어 없음)
+  for (const [t, v] of [
+    ['{}', '41111111 11111111'],
+    ['카드 {}', '41111111 11111111'],
+    ['{}', '4111 111111 111111'],
+  ]) {
+    out.push({ ...fill(t, 'CARD', v), group: '카드모양' });
+  }
+
   // 4) 오답 유도: 개인정보가 없어야 한다
   const negs = negativeSentences(R);
   for (let i = 0; i < negatives; i++) out.push({ text: negs[i % negs.length](), labels: [], group: '오답유도' });

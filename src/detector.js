@@ -6,7 +6,7 @@
  *
  * - 형식이 정해진 정보(주민번호, 카드, 전화, 이메일, 계좌 등)는 규칙(정규식 + 검증)으로 찾는다.
  * - 비밀키(API 키, 토큰, 개인 키, 비밀번호 값)는 반드시 가림으로 처리한다.
- * - 이름은 지금은 "규칙 기반 추정"이다. 혼자 있으면 경고만, 다른 개인정보와 함께 있으면 가리기 권장. 실제 프로젝트에서는 한국어 개체명 인식(NER) 모델로 교체한다.
+ * - 이름은 지금은 "규칙 기반 추정"이다. 항상 경고만 하고, 다른 개인정보와 함께 있으면 이유 문구만 바뀐다. 실제 프로젝트에서는 한국어 개체명 인식(NER) 모델로 교체한다.
  *   (detectNamesWithModel 자리 참고)
  *
  * 브라우저(확장 프로그램)와 Node(테스트) 양쪽에서 쓸 수 있게 만들었다.
@@ -302,13 +302,15 @@
         if (isRepeatedDigit(digits)) return null; // 0000… 같은 채우기 숫자는 제외
         if (!luhnOk(digits)) return null;
         // [PR 9] 계좌번호도 10%쯤은 우연히 Luhn을 통과한다 (평가에서 발견).
-        // 1) 구분자로 나뉘어 있으면 카드번호 묶음 모양일 때만 카드로 본다
+        // 1) 카드번호 묶음 모양(4-4-4-4 등)이면 바로 카드로 본다
         const groups = m[0].split(/[ -]/).map((g) => g.length);
-        if (groups.length > 1 && !CARD_GROUPS.has(groups.join('-'))) return null;
-        // 2) 붙여 쓴 숫자인데 주변에 은행 단어만 있고 카드 단어는 없으면 계좌번호 규칙에 양보한다
+        const odd = groups.length > 1 && !CARD_GROUPS.has(groups.join('-'));
+        if (!odd && groups.length > 1) return { C: 3 };
+        // 2) 붙여 썼거나 낯선 묶음 모양인데 주변에 은행 단어만 있고 카드 단어는 없으면 계좌번호 규칙에 양보한다
         const near = (re) => hasKeywordNear(text, m.index, m.index + m[0].length, re);
-        if (groups.length === 1 && near(BANK_WORDS) && !near(CARD_WORDS)) return null;
-        return { C: 3 };
+        if (near(BANK_WORDS) && !near(CARD_WORDS)) return null;
+        // 3) 낯선 묶음 모양은 버리지 않고 확신도만 낮춘다 (카드는 확신도와 상관없이 항상 가림)
+        return { C: odd ? 2 : 3 };
       },
     },
     {
@@ -541,9 +543,7 @@
 
   /**
    * 자리표시 모양: [태그 + 번호]. 태그는 숫자·공백·대괄호가 아닌 1~10글자 (예: [전화1], [면허번호2])
-   * PLACEHOLDER_PARTS는 태그와 번호를 나눠 읽을 때 쓴다.
    */
-  const PLACEHOLDER_PARTS = /^\[([^\[\]\s\d]{1,10}?)(\d+)\]$/;
   const PLACEHOLDER_IN_TEXT = /\[[^\[\]\s\d]{1,10}?\d+\]/g;
 
   /**

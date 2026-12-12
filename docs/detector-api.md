@@ -99,8 +99,9 @@ import { AIGateDetector as D } from './detector.js'; // 또는 import D from './
 
 ```js
 D.detect('연락처 010-1234-5678');
-// [{ id:'f0', type:'PHONE', label:'전화번호', level:2, S:2, C:1, score:2,
-//    scoreText:"민감도 2 × 확신도 1 = 2 → 전화번호는 최소 '가리기 권장'", reason:'…', start:4, end:17, value:'010-1234-5678', confidence:'low' }]
+// [{ id:'f0', type:'PHONE', label:'전화번호', level:2, S:2, C:2, score:4,
+//    contextWord:'연락처', contextDir:'plus',
+//    scoreText:"민감도 2 × 확신도 2 = 4 (주변 단어 '연락처') → 가리기 권장", reason:'…', start:4, end:17, value:'010-1234-5678', confidence:'medium' }]
 ```
 
 ### `normalize(text) → { text, index }`
