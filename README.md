@@ -128,7 +128,7 @@ python3 tests/e2e_demo.py all samples/*.jpg samples/*.docx samples/*.pptx sample
 
 | 시험 | 결과 |
 | --- | --- |
-| 탐지기 단위 시험 | 82개 통과 (속도 시험 3개 별도) |
+| 탐지기 단위 시험 | 83개 통과 (속도 시험 3개 별도) |
 | 합성 문장 평가 (`npm run eval`) | 1,233문장 · 정형 개인정보 재현율·정밀도 100% (`docs/eval-result.md`) |
 | 글 가로채기 (ChatGPT 흉내 Enter, Claude 흉내 버튼) | `[전화1]`, `[비밀키1]`로 바뀌어 전송, 답변은 화면에서 복원·전환 |
 | 지원하지 않는 사이트 | 검사하지 않고 그대로 전송 |

@@ -409,3 +409,10 @@ test('낯선 묶음 모양도 은행 단어가 없으면 카드로 잡음 (확�
   assert.equal(f.C, 2);
   assert.equal(f.level, 1); // 카드는 확신도와 상관없이 항상 가림
 });
+test('카드 규칙이 양보한 띄어 쓴 번호는 계좌 규칙이 받음 (빠지는 번호 없음)', () => {
+  assert.deepEqual(types('국민은행 41111111 11111111 입금'), ['ACCOUNT:41111111 11111111']);
+  assert.deepEqual(types('국민은행 4111 111111 111111 입금'), ['ACCOUNT:4111 111111 111111']);
+  assert.deepEqual(types('신한 110 123 456789 로 보내줘'), ['ACCOUNT:110 123 456789']);
+  assert.deepEqual(types('국민은행 110-123-456789 12월에 입금'), ['ACCOUNT:110-123-456789']); // 뒤 숫자를 붙이지 않음
+  assert.deepEqual(types('은행 앱에서 010 1234 5678 로 인증'), ['PHONE:010 1234 5678']);
+});
