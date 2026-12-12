@@ -127,7 +127,7 @@ export function startContentScript() {
     return editor.tagName === 'TEXTAREA' ? editor.value : editor.innerText;
   }
 
-  function setEditorText(editor, text) {
+  async function setEditorText(editor, text) {
     editor.focus();
     if (editor.tagName === 'TEXTAREA') {
       const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set;
@@ -141,6 +141,17 @@ export function startContentScript() {
     const sel = window.getSelection();
     sel.removeAllRanges();
     sel.addRange(range);
+    // 편집기(ProseMirror)는 선택 바뀜을 한 박자 늦게 알아챈다 → 잠깐 기다려야 '전체 선택'이 반영된다
+    await new Promise((r) => setTimeout(r, 30));
+    // 1) 붙여넣기로 넣기: 여러 줄 글을 편집기가 한 번에 문단으로 바꿔 넣는다.
+    //    insertText로 줄바꿈까지 넣으면 줄마다 따로 입력되어, ChatGPT에서 첫 줄만 보내지는 문제가 있었다.
+    //    (글만 든 붙여넣기라 아래 파일 붙여넣기 가로채기에는 걸리지 않는다)
+    const dt = new DataTransfer();
+    dt.setData('text/plain', text);
+    const paste = new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true });
+    editor.dispatchEvent(paste);
+    if (paste.defaultPrevented) return; // 편집기가 붙여넣기를 처리함
+    // 2) 붙여넣기를 처리하지 않는 편집기는 예전 방식으로
     document.execCommand('insertText', false, text);
   }
 
@@ -175,7 +186,7 @@ export function startContentScript() {
       if (action === 'mask') {
         const { masked, map } = D.mask(text, findings, selectedIds, state.map);
         state.map = map;
-        setEditorText(editor, masked);
+        await setEditorText(editor, masked);
         const chosen = new Set(selectedIds);
         recordStats(findings.filter((f) => chosen.has(f.id)));
       }
