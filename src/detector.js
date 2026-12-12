@@ -625,22 +625,77 @@
   /**
    * 위치 정보가 있는 글자 조각들을 이어 붙여 검사하고, 찾은 항목마다 가릴 상자를 계산한다.
    * 조각의 일부만 개인정보이면 글자 수 비율로 가로 위치를 나눈다.
+   *
+   * [OCR 띄어 읽기 보완] OCR은 한글을 "서 울 특별시 관 악 로"처럼 한 글자씩 떼어 읽을 때가 많고,
+   * 글자 사이 간격이 실제 띄어쓰기 간격과 거의 같아서 간격만으로는 다시 붙일 수 없다.
+   * 그래서 (1) 원래 글로 한 번 검사하고, (2) 한 글자짜리 한글 조각을 이웃과 붙인 글로 한 번 더 검사한 뒤,
+   * 두 번째 검사가 더 넓게 찾은 것(예: "101동 1203호" → 주소 전체)으로 바꾸거나 빠진 것을 보탠다.
+   * 첫 번째 검사 결과는 그대로 두므로, 원래 잘 찾던 항목이 사라지지 않는다.
+   *
    * @param {Array<{text:string, box:{x0,y0,x1,y1}, sep?:string}>} tokens  sep: 이 조각 뒤에 붙일 구분자(' ', '', '\n')
-   * @returns {Array} detect() 결과 + boxes: [{x0,y0,x1,y1}]
+   * @returns {Array} detect() 결과 + boxes: [{x0,y0,x1,y1}]  (start·end는 검사에 쓴 이어 붙인 글 기준)
    */
   function detectInTokens(tokens, options = {}) {
+    const first = findInTokens(tokens, options);
+    const joined = joinSingleHangul(tokens);
+    let kept = first;
+    if (joined) {
+      kept = [...first];
+      for (const f of findInTokens(joined, options)) {
+        // 이미 찾은 항목 안에 들어가면 보탤 것이 없다
+        if (kept.some((k) => isSubsetOf(f.tokenIds, k.tokenIds))) continue;
+        // 같은 종류를 더 넓게 찾았으면 좁은 쪽을 뺀다 (예: "101동 1203호" → 주소 전체)
+        kept = kept.filter((k) => !(k.type === f.type && isSubsetOf(k.tokenIds, f.tokenIds)));
+        kept.push(f);
+      }
+      kept.sort((a, b) => a.tokenIds[0] - b.tokenIds[0]);
+    }
+    return kept.map(({ tokenIds, ...f }, i) => ({ ...f, id: `f${i}` }));
+  }
+
+  /** 한 글자짜리 한글 조각 */
+  const SINGLE_HANGUL = /^[가-힣]$/;
+
+  /**
+   * 한 글자짜리 한글 조각을 같은 줄의 이웃(한글·숫자로 끝나거나 시작하는 조각)과 띄어쓰기 없이 붙인다.
+   * 예: 서|울|특별시 → "서울특별시", 관|악|로|1 → "관악로1", 101|동 → "101동"
+   * @returns {Array|null} sep만 바꾼 새 조각 목록. 바꿀 것이 없으면 null
+   */
+  function joinSingleHangul(tokens) {
+    let changed = false;
+    const out = tokens.map((t, i) => {
+      const next = tokens[i + 1];
+      const sep = t.sep === undefined ? ' ' : t.sep;
+      if (!next || sep !== ' ') return t; // 줄바꿈('\n')이나 이미 붙은('') 곳은 그대로
+      const single = SINGLE_HANGUL.test(t.text) || SINGLE_HANGUL.test(next.text);
+      if (single && /[가-힣0-9]$/.test(t.text) && /^[가-힣0-9]/.test(next.text)) {
+        changed = true;
+        return { ...t, sep: '' };
+      }
+      return t;
+    });
+    return changed ? out : null;
+  }
+
+  /** a의 조각 번호가 모두 b 안에 있는지 */
+  const isSubsetOf = (a, b) => a.every((x) => b.includes(x));
+
+  /** 조각들을 이어 붙여 한 번 검사하고, 항목마다 상자와 걸친 조각 번호(tokenIds)를 붙인다 */
+  function findInTokens(tokens, options) {
     let text = '';
     const spans = [];
-    for (const t of tokens) {
-      spans.push({ start: text.length, end: text.length + t.text.length, t });
+    tokens.forEach((t, i) => {
+      spans.push({ start: text.length, end: text.length + t.text.length, t, i });
       text += t.text + (t.sep === undefined ? ' ' : t.sep);
-    }
+    });
     return detect(text, options).map((f) => {
       const parts = [];
+      const tokenIds = [];
       for (const sp of spans) {
         const s = Math.max(f.start, sp.start);
         const e = Math.min(f.end, sp.end);
         if (s >= e) continue;
+        tokenIds.push(sp.i);
         // 한글은 넓고 영문·숫자는 좁으므로 글자 폭을 어림해 가로 위치를 나눈다
         const str = sp.t.text;
         const measure = sp.t.widthOf || textWidth; // 실제 글꼴로 잴 수 있으면 그 값을 쓴다
@@ -662,7 +717,7 @@
           same.y1 = Math.max(same.y1, p.y1);
         } else boxes.push({ ...p });
       }
-      return { ...f, boxes };
+      return { ...f, boxes, tokenIds };
     });
   }
 

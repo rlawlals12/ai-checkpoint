@@ -416,3 +416,30 @@ test('카드 규칙이 양보한 띄어 쓴 번호는 계좌 규칙이 받음 (�
   assert.deepEqual(types('국민은행 110-123-456789 12월에 입금'), ['ACCOUNT:110-123-456789']); // 뒤 숫자를 붙이지 않음
   assert.deepEqual(types('은행 앱에서 010 1234 5678 로 인증'), ['PHONE:010 1234 5678']);
 });
+
+// ── OCR 띄어 읽기 보완 (실제 Tesseract 결과에서 발견: 주소 앞부분이 안 가려짐)
+// 실제 OCR은 "서 울 특별시 관 악 로"처럼 한 글자씩 떼어 읽고, 그 간격이 띄어쓰기와 거의 같다.
+// 아래 상자 좌표는 가짜 계약서 사진을 실제로 OCR해서 나온 간격(글자 높이의 0.4~0.7배)을 흉내 낸 것이다.
+const ocrLine = (...ws) => [{ words: ws.map(([text, x0, x1]) => ({ text, bbox: { x0, x1, y0: 0, y1: 30 } })) }];
+test('OCR이 한 글자씩 떼어 읽은 주소도 앞부분까지 전부 가림', () => {
+  const lines = ocrLine(['주소:', 40, 120], ['서', 140, 170], ['울', 183, 213], ['특별시', 216, 300], ['관악구', 315, 400], ['관', 422, 452], ['악', 467, 497], ['로', 497, 527], ['1,', 528, 545], ['101', 558, 600], ['동', 587, 617], ['1203', 626, 690], ['호', 694, 724]);
+  const f = D.detectInTokens(D.tokensFromOcrLines(lines));
+  assert.equal(f.length, 1, JSON.stringify(f.map((x) => x.value)));
+  assert.equal(f[0].type, 'ADDRESS');
+  assert.ok(f[0].boxes[0].x0 <= 140 && f[0].boxes[0].x1 >= 724, JSON.stringify(f[0].boxes)); // "서"부터 "호"까지
+});
+test('OCR이 한 글자씩 떼어 읽은 은행 이름 옆 계좌도 찾음 (중복 없이 하나)', () => {
+  const lines = ocrLine(['계좌:', 0, 80], ['국', 102, 132], ['민', 140, 170], ['은행', 166, 226], ['123456-01-123456', 222, 500]);
+  const f = D.detectInTokens(D.tokensFromOcrLines(lines));
+  assert.deepEqual(f.map((x) => x.type), ['ACCOUNT']);
+});
+test('띄어 읽기 보완이 다른 탐지를 바꾸거나 겹치게 만들지 않음', () => {
+  const lines = ocrLine(['주민등록번호:', 0, 200], ['900101-1234567', 210, 460], ['연락처:', 480, 560], ['010-1234-5678', 570, 790]);
+  const f = D.detectInTokens(D.tokensFromOcrLines(lines));
+  assert.deepEqual(f.map((x) => `${x.type}:${x.value}`), ['RRN:900101-1234567', 'PHONE:010-1234-5678']);
+  assert.deepEqual(f.map((x) => x.id), ['f0', 'f1']); // id는 겹치지 않게 다시 매김
+});
+test('여러 단어로 된 일반 한글 문장은 붙이지 않음 (한 글자 조각이 없으면 그대로)', () => {
+  const lines = ocrLine(['계약', 0, 60], ['기간:', 72, 140], ['2026년', 152, 260]);
+  assert.deepEqual(D.detectInTokens(D.tokensFromOcrLines(lines)), []);
+});
