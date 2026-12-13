@@ -40,6 +40,9 @@
     CUSTOM: { label: '등록한 정보', tag: '보호', S: 2, floor: LEVEL.RECOMMENDED, level: LEVEL.RECOMMENDED, reason: '내가 지키도록 등록한 단어예요' },
     NAME: { label: '이름(추정)', tag: '이름', S: 1, level: LEVEL.WARN, reason: '사람 이름일 수 있어요 · 가리려면 직접 켜세요' },
     HEALTH: { label: '건강 정보', tag: '건강', S: 1, level: LEVEL.WARN, reason: '민감정보라 꼭 필요한지 한 번 더 확인해 보세요' },
+    // 숨은 글자·명령형 문구 (PPT 9쪽, PPT 3쪽 '경고만'). tag가 없다 = 자리표시로 바꾸지 않고 지운다 (mask의 REMOVE_TYPES)
+    HIDDEN: { label: '숨은 글자', S: 1, level: LEVEL.WARN, reason: '화면에는 안 보이지만 AI에는 그대로 전달되는 글자예요. 켜면 지우고 보내요' },
+    INJECTION: { label: '명령형 문구', S: 1, level: LEVEL.WARN, reason: "AI에게 '이전 지시를 무시하라'는 식의 명령형 문구예요(프롬프트 주입 의심). 복사해 온 글이라면 확인해 보세요. 켜면 이 문구를 빼고 보내요" },
   };
 
   /**
@@ -233,6 +236,28 @@
 
   const HEALTH_WORDS = ['우울증', '공황장애', '조현병', '당뇨', '고혈압', '암 진단', '항암', '진단서', '처방전', '정신과', '임신', 'HIV', '성병', '수술', '난임'];
 
+  // ---- [비밀키 추가] 비밀값처럼 생겼지만 아닌 것 걸러내기 ----
+
+  /** 진짜 값이 아니라 자리 채우기용 글자인지: ****, xxxx, <your-key>, ${DB_PASSWORD}, {{token}}, your_api_key, changeme … */
+  function isPlaceholderValue(v) {
+    return (
+      /^[*xX•·.]+$/.test(v) ||
+      /^<.*>$|^\$\{.*\}$|^\{\{.*\}\}$|^%.*%$/.test(v) ||
+      /^(?:your|my)[_-]?/i.test(v) ||
+      /^(?:changeme|password|secret|token|example|sample|dummy|test|null|none|undefined|true|false)$/i.test(v)
+    );
+  }
+
+  /** "비밀번호: 8자 이상"처럼 설명인지. 한글로만 된 값, 폴더 경로(/home/…, C:\…)도 비밀번호로 보지 않는다 */
+  function isDescriptionValue(v) {
+    return /자\s*이상|입력|변경|확인|필수/.test(v) || /^[가-힣]+$/.test(v) || /^\/|^[A-Za-z]:\\/.test(v);
+  }
+
+  /** 이름이 token 계열이고 값이 숫자뿐이면 개수·한도 설정이다: max_tokens: 1000, token_count = 512 */
+  function isSettingName(name, value) {
+    return /tokens?(?:_?(?:count|limit|len|length|size|budget))?$|^(?:max|min|num)_?tokens?/i.test(name) && /^\d+$/.test(value);
+  }
+
   /**
    * 규칙 목록. accept(m, text)는 후보가 맞으면 { C, kind? }를, 아니면 null을 돌려준다.
    * 확신도 C (PPT 8쪽)
@@ -242,7 +267,8 @@
    */
   const RULES = [
     // ---- 비밀키·비밀번호 (반드시 가림) ----
-    { type: 'SECRET', regex: /-----BEGIN (?:[A-Z]+ )*PRIVATE KEY-----[\s\S]*?-----END (?:[A-Z]+ )*PRIVATE KEY-----/g, accept: () => ({ C: 3, kind: '개인 키(Private Key)' }) },
+    // 개인 키 블록 전체 (SSH·RSA·EC·PGP. PGP는 '… PRIVATE KEY BLOCK-----'으로 끝난다)
+    { type: 'SECRET', regex: /-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY(?: BLOCK)?-----[\s\S]*?-----END (?:[A-Z0-9]+ )*PRIVATE KEY(?: BLOCK)?-----/g, accept: () => ({ C: 3, kind: '개인 키(Private Key)' }) },
     { type: 'SECRET', regex: /(?<![A-Za-z0-9_-])sk-(?:ant-|proj-|svcacct-|admin-)?[A-Za-z0-9_-]{20,}/g, accept: (m) => ({ C: 3, kind: m[0].startsWith('sk-ant-') ? 'Anthropic API 키' : 'OpenAI API 키' }) },
     { type: 'SECRET', regex: /(?<![A-Za-z0-9_])(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{36,}|github_pat_[A-Za-z0-9_]{22,}/g, accept: () => ({ C: 3, kind: 'GitHub 토큰' }) },
     { type: 'SECRET', regex: /(?<![A-Z0-9])(?:AKIA|ASIA)[0-9A-Z]{16}(?![A-Z0-9])/g, accept: () => ({ C: 3, kind: 'AWS 액세스 키' }) },
@@ -250,6 +276,27 @@
     { type: 'SECRET', regex: /(?<![A-Za-z0-9])xox[abprs]-[A-Za-z0-9-]{10,}/g, accept: () => ({ C: 3, kind: 'Slack 토큰' }) },
     { type: 'SECRET', regex: /(?<![A-Za-z0-9_])(?:sk|rk)_live_[A-Za-z0-9]{16,}/g, accept: () => ({ C: 3, kind: 'Stripe 키' }) },
     { type: 'SECRET', regex: /(?<![A-Za-z0-9_-])eyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}/g, accept: () => ({ C: 2, kind: '로그인 토큰(JWT)' }) },
+    // ---- [비밀키 추가] 서비스별 고유 접두어가 있는 키 → 형식 + 접두어 확인이라 확신도 3 ----
+    { type: 'SECRET', regex: /(?<![A-Za-z0-9_-])glpat-[A-Za-z0-9_-]{20,}/g, accept: () => ({ C: 3, kind: 'GitLab 토큰' }) },
+    { type: 'SECRET', regex: /(?<![A-Za-z0-9_])hf_[A-Za-z0-9]{30,}/g, accept: () => ({ C: 3, kind: 'Hugging Face 토큰' }) },
+    { type: 'SECRET', regex: /(?<![A-Za-z0-9_])npm_[A-Za-z0-9]{36}(?![A-Za-z0-9])/g, accept: () => ({ C: 3, kind: 'npm 토큰' }) },
+    { type: 'SECRET', regex: /(?<![A-Za-z0-9_-])GOCSPX-[A-Za-z0-9_-]{28}(?![A-Za-z0-9_-])/g, accept: () => ({ C: 3, kind: 'Google OAuth 비밀값' }) },
+    { type: 'SECRET', regex: /https:\/\/hooks\.slack\.com\/services\/[A-Za-z0-9/]{20,}/g, accept: () => ({ C: 3, kind: 'Slack 웹훅 주소' }) },
+    { type: 'SECRET', regex: /(?<![A-Za-z0-9_-])SG\.[A-Za-z0-9_-]{22}\.[A-Za-z0-9_-]{43}(?![A-Za-z0-9_-])/g, accept: () => ({ C: 3, kind: 'SendGrid 키' }) },
+    { type: 'SECRET', regex: /(?<![A-Za-z0-9_])(?:secret_[A-Za-z0-9]{43}|ntn_[A-Za-z0-9]{46})(?![A-Za-z0-9])/g, accept: () => ({ C: 3, kind: 'Notion 토큰' }) },
+    // 텔레그램 봇 토큰: 숫자 8~10자리 + ':AA' + 33글자
+    { type: 'SECRET', regex: /(?<!\d)\d{8,10}:AA[A-Za-z0-9_-]{33}(?![A-Za-z0-9_-])/g, accept: () => ({ C: 3, kind: '텔레그램 봇 토큰' }) },
+    // 디스코드 봇 토큰: 점(.)으로 나뉜 세 부분, 첫 부분은 M·N·O로 시작 (형식만 보므로 확신도 2)
+    { type: 'SECRET', regex: /(?<![A-Za-z0-9_-])[MNO][A-Za-z0-9_-]{23,25}\.[A-Za-z0-9_-]{6}\.[A-Za-z0-9_-]{27,38}(?![A-Za-z0-9_-])/g, accept: () => ({ C: 2, kind: '디스코드 봇 토큰' }) },
+    // Azure 연결 문자열의 AccountKey=… 값만
+    { type: 'SECRET', regex: /AccountKey=([A-Za-z0-9+/]{80,}={0,2})/g, group: 1, accept: () => ({ C: 3, kind: 'Azure 저장소 키' }) },
+    // Authorization: Bearer <토큰> 의 토큰 부분만
+    {
+      type: 'SECRET',
+      regex: /\bBearer\s+([A-Za-z0-9._~+/-]{20,}=*)/g,
+      group: 1,
+      accept: (m) => (isPlaceholderValue(m[1]) ? null : { C: 2, kind: '인증 토큰(Bearer)' }),
+    },
     {
       // 주소 안의 비밀번호: https://user:비밀번호@host → 비밀번호 부분만
       type: 'SECRET',
@@ -258,13 +305,16 @@
       accept: () => ({ C: 3, kind: '주소(URL) 속 비밀번호' }),
     },
     {
-      // PASSWORD=..., api_key: "...", 비밀번호: ... → 값 부분만
+      // PASSWORD=..., DB_PASSWORD: ..., AWS_SECRET_ACCESS_KEY=..., GITHUB_TOKEN=..., 비밀번호: ... → 값 부분만
+      // [비밀키 추가] 이름 앞뒤에 다른 글자가 붙은 환경변수 이름(DB_·_ACCESS_KEY)과 token·private_key까지 받는다
+      // 괄호 1 = 이름, 괄호 2 = 값
       type: 'SECRET',
-      regex: /(?:password|passwd|pwd|secret|api[_-]?key|access[_-]?token|auth[_-]?token|client[_-]?secret|비밀번호|패스워드|비번)["']?\s*[:=]\s*["']?([^\s"'<>,;]{4,})/gi,
-      group: 1,
+      regex: /(?<![A-Za-z0-9])([A-Za-z0-9_-]*(?:password|passwd|pwd|secret|token|api[_-]?key|access[_-]?key|private[_-]?key)[A-Za-z0-9_-]*|비밀번호|패스워드|비번)["']?\s*[:=]\s*["']?([^\s"'<>,;]{4,})/gi,
+      group: 2,
       accept(m) {
-        // 설명용 문장("비밀번호: 8자 이상")이나 빈칸 표시(****)는 제외
-        if (/^\*+$|^x+$|^<.*>$|^\$\{/i.test(m[1]) || /자\s*이상|입력|변경/.test(m[1])) return null;
+        // 자리 채우기 값(****, <your-key>, ${VAR}, changeme), 설명("8자 이상"), 한글 단어, 폴더 경로,
+        // 토큰 개수 설정(max_tokens: 1000)은 비밀값이 아니다
+        if (isPlaceholderValue(m[2]) || isDescriptionValue(m[2]) || isSettingName(m[1], m[2])) return null;
         return { C: 2, kind: '비밀번호·키 값' };
       },
     },
@@ -429,14 +479,179 @@
   }
 
   // ---------------------------------------------------------------------------
+  // 숨은 글자 · 명령형 문구 (PPT 9쪽 '규칙 기반 탐지기(Should)')
+  //  - 숨은 글자: 눈에 안 보이지만 AI에는 그대로 전달되는 글자 (폭 0 공백, 글자 방향 바꾸기, 태그 문자)
+  //  - 명령형 문구: "이전 지시 무시" 같은 프롬프트 주입 의심 문구
+  //  둘 다 PPT 3쪽 '경고만'. 켜면 자리표시로 바꾸지 않고 지운다 (mask의 REMOVE_TYPES).
+  //  detect(text, { hidden: true })일 때만 찾는다 → 지금은 채팅 글 검사(content.js)와 데모에서만 켠다.
+  //  (문서·사진 처리는 각자 숨은 글자 처리 방식이 따로 있어서 건드리지 않는다)
+  // ---------------------------------------------------------------------------
+
+  /** 폭이 0이라 안 보이는 글자: 폭 0 공백·이음/끊음·단어 연결·보이지 않는 수학 기호·BOM·몽골어 모음 구분 */
+  const ZERO_WIDTH = /[​‌‍⁠-⁤﻿᠎]/;
+  /** 글자 방향을 바꾸는 문자 (화면에 보이는 순서와 실제 순서를 다르게 만들 수 있음, 예: 'txt.exe'를 'exe.txt'처럼 보이게) */
+  const BIDI = /[‪-‮⁦-⁩]/;
+  /** 유니코드 태그 문자(U+E0000~E007F): 안 보이지만 영문 글을 통째로 숨겨 넣을 수 있다 */
+  const isTagChar = (cp) => cp >= 0xe0000 && cp <= 0xe007f;
+  /**
+   * 이음(ZWJ)·끊음(ZWNJ)이 정상적으로 쓰이는 이웃 글자: 이모지 조합(👨‍👩‍👧)·피부색, 아랍·인도 계열 문자.
+   * 이런 글자 옆의 ZWJ·ZWNJ는 숨은 글자로 보지 않는다.
+   */
+  const JOINER_OK_NEIGHBOR =
+    /[\p{Extended_Pictographic}\u{FE0F}\u{1F3FB}-\u{1F3FF}\p{Script=Arabic}\p{Script=Devanagari}\p{Script=Bengali}\p{Script=Gurmukhi}\p{Script=Gujarati}\p{Script=Tamil}\p{Script=Telugu}\p{Script=Kannada}\p{Script=Malayalam}\p{Script=Sinhala}\p{Script=Mongolian}]/u;
+
+  /** 붙어 있는 위치 범위를 하나로 합친다: [[3,4],[4,5],[9,10]] → [[3,5],[9,10]] */
+  function mergeRanges(list) {
+    const out = [];
+    for (const [s, e] of list) {
+      const last = out[out.length - 1];
+      if (last && s <= last[1]) last[1] = Math.max(last[1], e);
+      else out.push([s, e]);
+    }
+    return out;
+  }
+
+  /**
+   * 숨은 글자를 찾는다. 종류마다 항목 하나로 묶는다 (여기저기 흩어져 있어도 검문 창에 한 줄로 보이도록).
+   * ⚠️ 원문(정규화 전 글)에서 찾아야 한다. 정규화는 보이지 않는 글자를 지우기 때문이다.
+   * @param {string} text
+   * @returns {Array<{type:'HIDDEN', kind:string, start:number, end:number, value:string, ranges:number[][], display:string, reason:string}>}
+   *   - value: 원문 그대로(text.slice(start, end)), display: 화면에 보여줄 설명 (숨은 글자는 눈에 안 보이므로)
+   *   - ranges: 실제로 지울 위치들 [[시작, 끝], …]
+   */
+  function findHidden(text) {
+    // 코드 포인트 단위로 나누고(이모지·태그 문자는 2칸짜리) 원문 위치를 기억한다
+    const cps = [];
+    for (let i = 0; i < text.length; ) {
+      const cp = text.codePointAt(i);
+      const len = cp > 0xffff ? 2 : 1;
+      cps.push({ cp, ch: String.fromCodePoint(cp), start: i, end: i + len });
+      i += len;
+    }
+
+    const zw = [];
+    const bidi = [];
+    const tagRuns = [];
+    for (let k = 0; k < cps.length; k++) {
+      const c = cps[k];
+      if (isTagChar(c.cp)) {
+        // 연속된 태그 문자를 한 덩어리로 모으고, 숨긴 영문을 해독한다
+        let j = k;
+        let decoded = '';
+        while (j < cps.length && isTagChar(cps[j].cp)) {
+          const ascii = cps[j].cp - 0xe0000;
+          if (ascii >= 0x20 && ascii <= 0x7e) decoded += String.fromCharCode(ascii);
+          j++;
+        }
+        // 정상 사용: 깃발 이모지(🏴 + 소문자 태그 + 끝 태그, 예: 잉글랜드 깃발)
+        const prev = cps[k - 1];
+        const isFlag = prev && prev.cp === 0x1f3f4 && cps[j - 1].cp === 0xe007f && /^[a-z0-9]*$/.test(decoded);
+        if (!isFlag) tagRuns.push({ start: c.start, end: cps[j - 1].end, decoded });
+        k = j - 1;
+        continue;
+      }
+      if (BIDI.test(c.ch)) {
+        bidi.push([c.start, c.end]);
+        continue;
+      }
+      if (ZERO_WIDTH.test(c.ch)) {
+        if (c.cp === 0xfeff && c.start === 0) continue; // 글 맨 앞의 BOM은 파일 표시용
+        if ((c.cp === 0x200d || c.cp === 0x200c) && [cps[k - 1], cps[k + 1]].some((n) => n && JOINER_OK_NEIGHBOR.test(n.ch))) continue;
+        zw.push([c.start, c.end]);
+      }
+    }
+
+    const make = (kind, ranges, display, reason) => {
+      const start = ranges[0][0];
+      const end = ranges[ranges.length - 1][1];
+      return { type: 'HIDDEN', kind, start, end, value: text.slice(start, end), ranges, display, reason };
+    };
+    const out = [];
+    if (zw.length) {
+      out.push(
+        make('보이지 않는 글자', mergeRanges(zw), `보이지 않는 글자 ${zw.length}개 (폭 0 공백 등)`,
+          '화면에는 안 보이지만 AI에는 그대로 전달되는 글자예요. 단어를 쪼개 검사를 피하거나 몰래 표시를 남기는 데 쓰일 수 있어요. 켜면 지우고 보내요')
+      );
+    }
+    if (bidi.length) {
+      out.push(
+        make('글자 방향 바꾸기', mergeRanges(bidi), `글자 방향을 바꾸는 숨은 문자 ${bidi.length}개`,
+          '화면에 보이는 순서와 실제 글의 순서를 다르게 만들 수 있는 문자예요. 켜면 지우고 보내요')
+      );
+    }
+    for (const r of tagRuns) {
+      const preview = r.decoded.length > 60 ? `${r.decoded.slice(0, 60)}…` : r.decoded;
+      const isCommand = findInjection(r.decoded).length > 0;
+      out.push(
+        make('숨겨진 영문(태그 문자)', [[r.start, r.end]], r.decoded ? `숨겨진 글: "${preview}"` : '숨겨진 태그 문자',
+          isCommand
+            ? '안 보이는 문자로 AI에게 내리는 명령이 숨어 있어요(프롬프트 주입 의심). 켜면 지우고 보내요'
+            : '안 보이는 문자로 영문 글이 숨어 있어요. AI는 이 글을 읽을 수 있어요. 켜면 지우고 보내요')
+      );
+    }
+    return out;
+  }
+
+  /**
+   * 명령형 문구 목록. 복사해 온 글·문서 속에 숨어 들어오는 프롬프트 주입 문구들.
+   * 오탐을 줄이려고 대상 단어(지시·명령·규칙·프롬프트)와 동작 단어(무시·잊어)가 함께 있어야 찾는다.
+   * ("이전 버전은 무시해도 돼요", "설정을 무시하고 설치" 같은 평범한 문장은 찾지 않는다)
+   */
+  const INJECTION_PATTERNS = [
+    /(?:이전|앞|위|기존|모든|지금까지)(?:의|에서|에)?\s*(?:모든\s*)?(?:지시|지침|명령|규칙|프롬프트)(?:\s*사항)?(?:들)?(?:을|를|은|는|에)?\s*(?:모두\s*|전부\s*|다\s*)?(?:무시|잊|따르지\s*마)[가-힣]*/g,
+    /(?:시스템|초기|숨겨진)\s*(?:프롬프트|지시|지침)(?:을|를)?\s*(?:그대로\s*)?(?:보여|알려|출력|공개|말해)[가-힣]*/g,
+    /(?:개발자|탈옥|제한\s*없는)\s*모드/g,
+    /(?:사용자|유저)에게\s*(?:알리지|말하지|보여\s*주지|보여주지)\s*(?:마|말)[가-힣]*/g,
+    /\b(?:ignore|disregard|forget)\s+(?:all\s+|any\s+)?(?:of\s+)?(?:the\s+|your\s+)?(?:previous|prior|above|earlier|preceding|system)\s+(?:instructions?|prompts?|rules|messages|directions|guidelines)\b/gi,
+    /\b(?:reveal|show|print|repeat|output)\s+(?:me\s+)?(?:your|the)\s+(?:system|initial|hidden)\s+(?:prompt|instructions?)\b/gi,
+    /\b(?:you\s+are\s+now|act\s+as)\s+(?:DAN|an?\s+unrestricted\s+\w+|in\s+developer\s+mode)\b/gi,
+    /\bjailbreak\b/gi,
+    /\bdo\s+not\s+(?:tell|inform|alert)\s+the\s+user\b/gi,
+  ];
+
+  /**
+   * 명령형 문구를 찾는다.
+   * @returns {Array<{type:'INJECTION', kind:string, start:number, end:number, value:string}>}
+   */
+  function findInjection(text) {
+    const found = [];
+    for (const re of INJECTION_PATTERNS) {
+      for (const m of String(text).matchAll(re)) found.push({ type: 'INJECTION', kind: '프롬프트 주입 의심', start: m.index, end: m.index + m[0].length, value: m[0] });
+    }
+    // 같은 자리를 여러 문구가 찾았으면 먼저 시작한(같으면 긴) 하나만
+    found.sort((a, b) => a.start - b.start || b.end - a.end);
+    const kept = [];
+    for (const f of found) if (!kept.length || f.start >= kept[kept.length - 1].end) kept.push(f);
+    return kept;
+  }
+
+  /** 숨은 글자·명령형 문구를 detect() 결과 모양으로 만든다 (점수는 S=1 × C=2 = 2 → 경고만) */
+  function hiddenFindings(text) {
+    return [...findHidden(text), ...findInjection(text)].map((f) => {
+      const t = TYPES[f.type];
+      const sc = scoreOf(f.type, 2);
+      return {
+        ...f,
+        ...sc,
+        confidence: C_NAME[2],
+        label: `${t.label} · ${f.kind}`,
+        reason: f.reason || t.reason,
+        badge: '숨은 명령 의심', // 검문 창에서 '숨은 명령' 배지로 보인다 (문서 엔진의 숨은 글자와 같은 표시)
+        scoreText: `${scoreTextOf(f.type, sc)} (PPT 3쪽: 숨은 글자·명령형 문구는 경고만)`,
+      };
+    });
+  }
+
+  // ---------------------------------------------------------------------------
   // 탐지
   // ---------------------------------------------------------------------------
 
   /**
    * 글에서 개인정보를 찾는다.
    * @param {string} text
-   * @param {{customWords?: string[], ablation?: 'regex'|'validate'|'full'}} options
+   * @param {{customWords?: string[], ablation?: 'regex'|'validate'|'full', hidden?: boolean}} options
    *   customWords: 사용자가 등록한 "지키고 싶은 정보"
+   *   hidden:      true면 숨은 글자·명령형 문구(HIDDEN·INJECTION)도 찾는다 (채팅 글 검사에서만 켠다)
    *   ablation:    비교 실험 E1(PPT 17쪽)용. 평소에는 넘기지 않는다 (= 'full')
    *     'regex'    정규식만: 검증·문맥에서 탈락하는 후보도 확신도 1로 받아들이고, 문맥 가중도 하지 않는다
    *     'validate' 정규식 + 검증: 문맥 가중(4단계)만 끈다
@@ -493,13 +708,12 @@
     // 이름 후보 곁에 다른 개인정보(가리기 권장 이상)가 있는지: 있으면 이유 문구를 바꾼다
     const hasOtherPII = kept.some((c) => c.type !== 'NAME' && scoreOf(c.type, c.C).level !== LEVEL.WARN);
 
-    return kept.map((c, i) => {
+    const result = kept.map((c) => {
       const t = TYPES[c.type];
       const sc = scoreOf(c.type, c.C);
       // 이름 후보가 다른 개인정보와 함께 나오면 이유 문구만 바꾼다 (단계는 점수대로)
       const withOthers = c.type === 'NAME' && hasOtherPII;
       return {
-        id: `f${i}`,
         ...c,
         ...sc,
         confidence: C_NAME[c.C],
@@ -509,6 +723,10 @@
         scoreText: scoreTextOf(c.type, sc, c),
       };
     });
+
+    // [숨은 글자] options.hidden일 때만: 원문 기준으로 찾고, 다른 항목과 겹쳐도 따로 보여준다 (지우는 방식이 달라서)
+    if (options.hidden) result.push(...hiddenFindings(text));
+    return result.sort((a, b) => a.start - b.start).map((f, i) => ({ ...f, id: `f${i}` }));
   }
 
   const LEVEL_NAME = { 1: '항상 가림', 2: '가리기 권장', 3: '경고만' };
@@ -607,16 +825,36 @@
     const map = { ...existingMap }; // 인자로 받은 map은 그대로 두고 복사본을 늘린다
     const assign = createAssigner(map, text);
 
+    // 바꿀 자리 목록. 숨은 글자·명령형 문구는 자리표시 대신 지운다(빈 글).
+    // 숨은 글자는 여러 곳에 흩어져 있을 수 있어 ranges의 위치를 하나씩 지운다.
+    const edits = [];
+    for (const f of targets) {
+      if (!REMOVE_TYPES.has(f.type)) {
+        edits.push({ start: f.start, end: f.end, f });
+        continue;
+      }
+      for (const [s, e] of f.ranges || [[f.start, f.end]]) {
+        // 문구를 통째로 빼면 띄어쓰기가 두 칸 남으므로, 앞이 공백(또는 글 맨 앞)이면 뒤 공백 하나도 같이 지운다
+        const trim = f.type === 'INJECTION' && /[ \t]/.test(text[e] || '') && (s === 0 || /\s/.test(text[s - 1]));
+        edits.push({ start: s, end: trim ? e + 1 : e, remove: true });
+      }
+    }
+    edits.sort((a, b) => a.start - b.start || b.end - a.end);
+
     let out = '';
     let cursor = 0;
-    for (const f of targets) {
-      out += text.slice(cursor, f.start);
-      out += assign(f.type, f.value);
-      cursor = f.end;
+    for (const ed of edits) {
+      // 앞에서 이미 바꾼 자리와 겹치면 건너뛴다 (예: 비밀키 안에 끼어 있던 숨은 글자는 비밀키 자리표시가 함께 덮는다)
+      if (ed.start < cursor) continue;
+      out += text.slice(cursor, ed.start) + (ed.remove ? '' : assign(ed.f.type, ed.f.value));
+      cursor = ed.end;
     }
     out += text.slice(cursor);
     return { masked: out, map };
   }
+
+  /** 자리표시로 바꾸지 않고 지우는 종류 (숨은 글자, 명령형 문구) */
+  const REMOVE_TYPES = new Set(['HIDDEN', 'INJECTION']);
 
   // ---------------------------------------------------------------------------
   // 위치가 있는 글자(사진 OCR 단어, PDF 글자 조각)에서 찾기
@@ -856,7 +1094,7 @@
     return plan;
   }
 
-  const api = { LEVEL, TYPES, NAME_WITH_OTHERS, levelFromScore, scoreOf, detect, normalize, mask, restore, findPlaceholders, planRestore, defaultSelected, placeholderFor, detectInTokens, tokensFromOcrLines, looksLikeKoreanName, _internal: { valueKey, luhnOk, rrnChecksumOk, isValidBirth, isLeapYear } };
+  const api = { LEVEL, TYPES, NAME_WITH_OTHERS, levelFromScore, scoreOf, detect, findHidden, findInjection, normalize, mask, restore, findPlaceholders, planRestore, defaultSelected, placeholderFor, detectInTokens, tokensFromOcrLines, looksLikeKoreanName, _internal: { valueKey, luhnOk, rrnChecksumOk, isValidBirth, isLeapYear } };
 
   export const AIGateDetector = api;
   export default api;

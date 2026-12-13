@@ -24,7 +24,7 @@ $('fill').addEventListener('click', () => ($('prompt').value = SAMPLE));
 $('send').addEventListener('click', async () => {
   const text = $('prompt').value;
   const customWords = (await chrome.storage.local.get({ customWords: [] })).customWords;
-  const findings = D.detect(text, { customWords });
+  const findings = D.detect(text, { customWords, hidden: true }); // hidden: 숨은 글자·명령형 문구도 찾기
 
   let sent = text;
   if (findings.length) {
