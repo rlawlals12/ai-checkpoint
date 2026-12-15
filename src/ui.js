@@ -140,6 +140,7 @@ import { AIGateDetector } from './detector.js';
 
   /** 경고 창에 보여줄 값. 주민번호·카드·비밀키는 화면에서도 일부만 보여준다. */
   function displayValue(f) {
+    if (f.display) return f.display; // 숨은 글자: 눈에 안 보이므로 탐지기가 만든 설명("보이지 않는 글자 3개")을 보여준다
     const v = String(f.value || '');
     if (f.type === 'RRN') return `${v.slice(0, 8)}******`;
     if (f.type === 'CARD') return `**** ${v.replace(/\D/g, '').slice(-4)}`;
@@ -278,7 +279,8 @@ import { AIGateDetector } from './detector.js';
       };
       recompute();
       const rows = [];
-      const placeholderOf = (f) => phOf[f.value] || `[${(D.TYPES[f.type] || {}).tag || '보호'}]`;
+      // 숨은 글자·명령형 문구(자리표시 이름이 없는 종류)는 자리표시 대신 지워지므로 '삭제'로 보여준다
+      const placeholderOf = (f) => phOf[f.value] || ((D.TYPES[f.type] || {}).tag ? `[${D.TYPES[f.type].tag}]` : f.type === 'HIDDEN' || f.type === 'INJECTION' ? '삭제' : '[보호]');
       for (const f of findings) {
         rows.push(
           itemRow(f, selected, placeholderOf, () => {

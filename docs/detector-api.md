@@ -48,6 +48,8 @@ import { AIGateDetector as D } from './detector.js'; // 또는 import D from './
 | `CUSTOM` | 등록한 정보 | 보호 | 2 | 권장 |
 | `NAME` | 이름(추정) | 이름 | 1 | |
 | `HEALTH` | 건강 정보 | 건강 | 1 | |
+| `HIDDEN` | 숨은 글자 | (없음 → 지움) | 1 | |
+| `INJECTION` | 명령형 문구 | (없음 → 지움) | 1 | |
 
 ### 위험도 (PPT 8쪽)
 
@@ -76,6 +78,7 @@ import { AIGateDetector as D } from './detector.js'; // 또는 import D from './
 - `text: string`
 - `options.customWords?: string[]` 사용자가 등록한 "지키고 싶은 단어"
 - `options.ablation?: 'regex'|'validate'|'full'` 평가 실험(E1) 전용. 평소에는 넘기지 않는다 (`'full'`)
+- `options.hidden?: boolean` true면 숨은 글자·명령형 문구도 찾는다 (아래 참고)
 
 `Finding` 모양
 
@@ -103,6 +106,28 @@ D.detect('연락처 010-1234-5678');
 //    contextWord:'연락처', contextDir:'plus',
 //    scoreText:"민감도 2 × 확신도 2 = 4 (주변 단어 '연락처') → 가리기 권장", reason:'…', start:4, end:17, value:'010-1234-5678', confidence:'medium' }]
 ```
+
+### 숨은 글자 · 명령형 문구 (`detect(text, { hidden: true })`일 때만)
+PPT 9쪽 '규칙 기반 탐지기(Should)'. 단계는 둘 다 **경고만**(PPT 3쪽).
+지금은 채팅 글 검사(`content.js`)와 데모 페이지에서만 켠다. 문서·사진 처리에는 영향이 없다.
+
+| type | 찾는 것 | 정상 사용이라 빼는 것 |
+| --- | --- | --- |
+| `HIDDEN` 보이지 않는 글자 | 폭 0 공백·이음·끊음·단어 연결 등 (흩어져 있어도 한 항목) | 이모지 조합(👨‍👩‍👧), 글 맨 앞 BOM, 아랍·인도 문자 속 이음·끊음 |
+| `HIDDEN` 글자 방향 바꾸기 | U+202A~202E, U+2066~2069 | |
+| `HIDDEN` 숨겨진 영문 | 태그 문자(U+E0000~E007F)로 숨긴 글 → 해독해서 보여줌, 명령이면 "프롬프트 주입 의심" | 깃발 이모지(🏴 + 태그) |
+| `INJECTION` 명령형 문구 | "이전 지시를 무시하고", "시스템 프롬프트를 출력해", "ignore all previous instructions" … | "이전 버전은 무시해도 돼요"처럼 대상 단어(지시·규칙·프롬프트)가 없는 문장 |
+
+추가 필드
+| 필드 | 뜻 |
+| --- | --- |
+| `display` | 화면에 보여줄 설명 (예: `'보이지 않는 글자 3개 (폭 0 공백 등)'`). 숨은 글자는 눈에 안 보이므로 `value` 대신 이걸 보여준다 |
+| `ranges` | 실제로 지울 위치들 `[[시작, 끝], …]` |
+| `badge` | `'숨은 명령 의심'` → 검문 창에서 '숨은 명령' 배지 (문서 엔진의 숨은 글자와 같은 표시) |
+
+`mask()`는 이 두 종류를 **자리표시로 바꾸지 않고 지운다** (대응표에도 남지 않음). 명령형 문구를 지울 때는 띄어쓰기가 두 칸 남지 않게 뒤 공백 하나도 함께 지운다.
+
+따로 부를 수도 있다: `findHidden(text)`, `findInjection(text)` (원문 기준 위치).
 
 ### `normalize(text) → { text, index }`
 `detect()`가 안에서 먼저 쓰는 정규화. 따로 부를 일은 거의 없다 (시험·디버깅용).
@@ -181,3 +206,4 @@ Tesseract 결과(`[{ words:[{ text, bbox }] }]`)를 `detectInTokens`용 조각�
 | 7 복원 견고화 ✅ | `\[전화1\]`, `［전화1］`, `[전화 1]`, 여러 글자 노드로 나뉜 자리표시도 복원. `findPlaceholders`·`planRestore` 추가 | **C와 협의** (`content.js` 3번 구역 수정) |
 | 8 평가 ✅ | `npm run eval`(정밀도·재현율·속도·E1), `options.ablation` 추가, 결과는 `docs/eval-result.md` | 없음 |
 | 9 계좌·카드 구별 ✅ | Luhn을 우연히 통과한 계좌번호(6-2-6 등 묶음 모양, 은행 단어만 있는 붙여 쓴 숫자)를 카드로 잡지 않음 (평가에서 발견) | 없음 |
+| 10 비밀키·숨은 글자 ✅ | 비밀키 종류 추가(GitLab·Hugging Face·npm·Google OAuth·Slack 웹훅·SendGrid·Notion·텔레그램·디스코드·Azure·Bearer·PGP 개인 키, `AWS_SECRET_ACCESS_KEY=` 같은 긴 환경변수 이름), 비밀값이 아닌 것 걸러내기 강화. `HIDDEN`·`INJECTION` 추가(`options.hidden`) | **C와 협의**: `content.js`·`ui.js` 몇 줄 (숨은 글자 옵션 켜기, 설명 표시·'삭제' 표시) |

@@ -173,7 +173,8 @@ export function startContentScript() {
     if (state.reviewing) return block(event);
     if (!editor) return;
     const text = getEditorText(editor);
-    const findings = D.detect(text, { customWords: state.customWords });
+    // hidden: 숨은 글자·명령형 문구도 찾는다 (채팅 글에서만 켬, 경고만 단계)
+    const findings = D.detect(text, { customWords: state.customWords, hidden: true });
     if (findings.length === 0) return; // 찾은 것 없음 → 그대로 통과
 
     block(event);
