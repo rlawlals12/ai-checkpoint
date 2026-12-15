@@ -12,33 +12,20 @@
  *  - 모든 감시는 window의 캡처 단계에 건다. (이벤트가 가장 먼저 도착하는 곳)
  *  - 첨부 버튼은 'input'과 'change' 두 신호를 모두 막는다.
  *
- * ⚠️ 각 AI 사이트의 화면 구조(선택자)는 바뀔 수 있다. 동작하지 않으면 SITES부터 확인한다.
+ * ⚠️ 각 AI 사이트의 화면 구조(선택자)는 바뀔 수 있다. 동작하지 않으면 src/adapters/ 부터 확인한다.
  * ⚠️ 동작 기록은 개발자 도구(F12) Console에 [AI 검문소] 로 남는다.
  */
 import { AIGateDetector as D } from './detector.js';
 import { AIGateUI as UI } from './ui.js';
 import { AIGateFiles as FILES } from './files.js';
+import * as SITE from './adapters/index.js';
 
 /** entrypoints/content.js의 main()에서 부른다 */
 export function startContentScript() {
 
-  /**
-   * 사이트별 입력창·보내기 버튼 위치. 비어 있거나 못 찾으면 아래 GENERIC 규칙으로 찾는다.
-   * (사이트 화면이 바뀌면 여기를 고친다)
-   */
-  const SITES = [
-    // chatPaths: 입력창이 있어야 하는 화면 (설정·목록 화면에서는 "보호 꺼짐" 경고를 띄우지 않는다)
-    { name: 'ChatGPT', hosts: ['chatgpt.com', 'chat.openai.com'], chatPaths: /^\/(?!(auth|login|admin|settings|gpts\b))/, editor: '#prompt-textarea, div.ProseMirror[contenteditable="true"]', send: 'button[data-testid="send-button"], #composer-submit-button' },
-    { name: 'Claude', hosts: ['claude.ai'], chatPaths: /^\/(new|chat\/|project\/)/, editor: 'div.ProseMirror[contenteditable="true"]', send: 'button[aria-label="Send message"], button[aria-label="메시지 보내기"]' },
-    // 2주차 계획: Gemini는 Should, 그 밖의 서비스(Perplexity·Copilot·뤼튼·클로바X)는 Could.
-    // 추가할 때는 여기에 한 줄 넣고 manifest.json의 matches에도 주소를 넣는다.
-  ];
-  const site = SITES.find((s) => s.hosts.includes(location.hostname)) || { name: location.hostname, editor: '', send: '' };
-
-  const GENERIC = {
-    editor: 'textarea, div[contenteditable="true"], div[contenteditable="plaintext-only"]',
-    sendWords: /(send|submit|보내기|전송|질문하기|입력)/i,
-  };
+  /** 지금 사이트의 요소(입력창·보내기 버튼 선택자). 사이트별 값과 찾기 함수는 src/adapters/ 에 있다 */
+  const site = SITE.adapterFor(location.hostname) || { name: location.hostname, editor: '', sendButton: '' };
+  const GENERIC = SITE.GENERIC;
 
   const log = (...args) => console.info('[AI 검문소]', ...args);
 
@@ -92,36 +79,12 @@ export function startContentScript() {
   // ---------------------------------------------------------------------------
   // 입력창 찾기 · 읽기 · 쓰기
   // ---------------------------------------------------------------------------
-  const visible = (el) => !!el && el.getClientRects().length > 0;
-
-  function findEditor() {
-    const pick = (sel) => sel && [...document.querySelectorAll(sel)].find(visible);
-    return pick(site.editor) || null;
-  }
+  const findEditor = () => SITE.findEditor(site);
 
   /** 이벤트가 일어난 곳이 입력창인지 (사이트 규칙 → 일반 규칙 순서) */
-  function editorOf(target) {
-    if (!(target instanceof Element)) return null;
-    if (site.editor) {
-      const e = target.closest(site.editor);
-      if (e) return e;
-    }
-    const g = target.closest(GENERIC.editor);
-    return g && !g.closest('.ai-gate-host') ? g : null;
-  }
+  const editorOf = (target) => SITE.editorOf(site, target);
 
-  function isSendButton(btn) {
-    if (!btn) return false;
-    if (site.send && btn.matches(site.send)) return true;
-    // 일반 규칙: 입력창 가까이에 있고 이름이 "보내기/전송/Send"인 버튼
-    const label = `${btn.getAttribute('aria-label') || ''} ${btn.getAttribute('title') || ''} ${btn.getAttribute('data-testid') || ''} ${btn.textContent || ''}`;
-    if (!GENERIC.sendWords.test(label) && btn.type !== 'submit') return false;
-    const editor = findEditor() || document.activeElement;
-    if (!editor || !editor.isConnected) return false;
-    let box = editor;
-    for (let i = 0; i < 6 && box; i++, box = box.parentElement) if (box.contains(btn)) return true;
-    return false;
-  }
+  const isSendButton = (btn) => SITE.isSendButton(site, btn);
 
   function getEditorText(editor) {
     return editor.tagName === 'TEXTAREA' ? editor.value : editor.innerText;
@@ -158,7 +121,7 @@ export function startContentScript() {
   function triggerSend(editor, viaButton) {
     state.bypass = true;
     setTimeout(() => {
-      const btn = viaButton && viaButton.isConnected ? viaButton : site.send ? document.querySelector(site.send) : null;
+      const btn = viaButton && viaButton.isConnected ? viaButton : SITE.findSendButton(site);
       if (btn) btn.click();
       else editor.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true, cancelable: true }));
       setTimeout(() => (state.bypass = false), 300);
@@ -466,7 +429,7 @@ export function startContentScript() {
   let missingSince = 0;
   function checkProtection() {
     if (!state.enabled) return UI.hideBanner('off');
-    if (site.chatPaths && !site.chatPaths.test(location.pathname)) return UI.hideBanner('off'); // 대화 화면이 아님
+    if (!SITE.isChatPage(site, location.pathname)) return UI.hideBanner('off'); // 대화 화면이 아님
     const found = !!findEditor() || !!document.querySelector(GENERIC.editor);
     const now = Date.now();
     if (found) {
@@ -504,6 +467,9 @@ export function startContentScript() {
 
   if (document.body) start();
   else document.addEventListener('DOMContentLoaded', start, { once: true });
+
+  // 개발용: Console(실행 위치를 'AI 검문소'로 바꾼 뒤)에서 __aiGateCheck() → 사이트 요소 확인 표
+  window.__aiGateCheck = () => SITE.checkAdapter(site);
 
   log(`켜짐 · ${site.name}에서 글·파일 보내기를 감시합니다`);
 }
