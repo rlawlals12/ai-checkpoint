@@ -23,7 +23,8 @@ export function createContext() {
   };
 
   function recordStats(findings) {
-    if (!findings.length) return;
+    // 확장과 연결이 끊겼으면 개수를 적을 수 없다. 여기서 오류가 나면 전송까지 멈추므로 기록만 건너뛴다
+    if (!findings.length || !isConnected()) return;
     chrome.storage.local.get({ stats: { total: 0, byType: {}, byDay: {} } }, ({ stats }) => {
       const day = new Date().toLocaleDateString('sv'); // YYYY-MM-DD (내 기기 시간 기준)
       stats.byDay = stats.byDay || {};
@@ -49,6 +50,14 @@ export function createContext() {
   const on = (type, handler) => window.addEventListener(type, handler, { capture: true });
 
   return { site, GENERIC, log, state, recordStats, block, on };
+}
+
+/**
+ * 확장과 연결되어 있는지. 확장을 다시 로드하거나 업데이트하면, 이미 열려 있던 탭에 남은 이 코드는
+ * 연결이 끊겨 chrome.runtime을 쓸 수 없다 (탭을 새로고침해야 새 코드가 들어온다).
+ */
+export function isConnected() {
+  return !!globalThis.chrome?.runtime?.id;
 }
 
 /** chrome.storage에서 켜짐·등록 단어를 읽고, 팝업에서 바꾸면 바로 반영한다 */
