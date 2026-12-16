@@ -61,6 +61,20 @@ export function findSendButton(adapter) {
   return adapter.sendButton ? document.querySelector(adapter.sendButton) : null;
 }
 
+/** 이 첨부 칸이 이 파일을 받는지 (accept가 비어 있으면 모두 받음) */
+function acceptsFile(input, file) {
+  const rules = (input.accept || '').toLowerCase().split(',').map((s) => s.trim()).filter(Boolean);
+  const name = file.name.toLowerCase();
+  const type = (file.type || '').toLowerCase();
+  return !rules.length || rules.some((r) => r === '*/*' || (r.startsWith('.') ? name.endsWith(r) : r.endsWith('/*') ? type.startsWith(r.slice(0, -1)) : type === r));
+}
+
+/** 화면의 첨부 칸 중 이 파일들을 모두 받을 수 있는 것 (없으면 null) */
+export function findFileInput(adapter, files) {
+  const inputs = adapter.fileInput ? [...document.querySelectorAll(adapter.fileInput)] : [];
+  return inputs.find((i) => !i.disabled && (files.length < 2 || i.multiple) && files.every((f) => acceptsFile(i, f))) || null;
+}
+
 /** 버튼에서 가장 가까운 입력창 (보낸 메시지를 수정하는 칸 등). 없으면 null */
 export function editorNear(adapter, btn) {
   const sel = [adapter.editor, GENERIC.editor].filter(Boolean).join(', ');
