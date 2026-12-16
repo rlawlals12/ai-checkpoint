@@ -586,3 +586,9 @@ test('주소 속 아이디와 비밀번호가 같아도 비밀번호 자리를 �
   const [f] = D.detect('https://admin:admin@host');
   assert.equal(f.start, 'https://admin:'.length);
 });
+
+test('카드번호 앞에 다른 숫자가 있어도 카드번호를 찾음', () => {
+  assert.equal(masked('12/27 4111 1111 1111 1111'), '12/27 [카드1]');
+  assert.equal(masked('010-1234-5678 4111 1111 1111 1111'), '[전화1] [카드1]');
+  assert.equal(masked('2 4111111111111111'), '2 [카드1]');
+});

@@ -35,6 +35,18 @@ import { AIGateUI } from './ui.js';
     return out;
   }
 
+  /** 글 파일 읽기: UTF-8이 아니면 한글 Windows 기본 형식(CP949)으로 읽는다 */
+  async function readText(file) {
+    const buf = await file.arrayBuffer();
+    const [a, b] = new Uint8Array(buf);
+    if (a === 0xff && b === 0xfe) return new TextDecoder('utf-16le').decode(buf);
+    try {
+      return new TextDecoder('utf-8', { fatal: true }).decode(buf);
+    } catch (_) {
+      return new TextDecoder('euc-kr').decode(buf);
+    }
+  }
+
   const send = (msg) => chrome.runtime.sendMessage({ target: 'background', ...msg });
 
   /**
@@ -68,7 +80,7 @@ import { AIGateUI } from './ui.js';
           if (!res || !res.ok) throw new Error(res?.error || '문서 엔진이 응답하지 않아요');
           out.push({ file, kind, supported: true, findings: res.findings, notes: res.notes || [], warnings: res.warnings || [], sessionId: res.sessionId });
         } else if (kind === 'text') {
-          const text = await file.text();
+          const text = await readText(file);
           const findings = D.detect(text, { customWords });
           out.push({ file, kind, supported: true, findings, notes: [], text });
         } else if (kind === 'hwp') {

@@ -4,6 +4,11 @@
  * 실제 검사·가리기는 src/files.js 가 맡는다.
  */
 import { AIGateFiles as FILES } from '../files.js';
+import { AIGateDetector as D } from '../detector.js';
+import { AIGateUI as UI } from '../ui.js';
+
+/** 이 길이를 넘는 글은 붙여넣을 때 바로 검사한다 (사이트가 첨부로 바꾸는 기준보다 작게) */
+const LONG_PASTE = 1000;
 
 export function installFileGuard(ctx) {
   const { log, state, recordStats, block, on } = ctx;
@@ -38,11 +43,38 @@ export function installFileGuard(ctx) {
     }
   }
 
+  /** 긴 글 붙여넣기: 사이트가 첨부로 바꾸면 보낼 때 검사할 수 없으므로 여기서 검사한다 */
+  async function reviewLongText(e) {
+    const text = e.clipboardData?.getData('text/plain') || '';
+    if (text.length < LONG_PASTE) return;
+    if (state.reviewing) return block(e);
+    const findings = D.detect(text, { customWords: state.customWords, hidden: true });
+    if (!findings.length) return;
+    block(e);
+    const target = e.target;
+    state.reviewing = true;
+    try {
+      const { action, selectedIds } = await UI.showTextReview({ text, findings, existingMap: state.map });
+      if (action !== 'mask') return;
+      const { masked, map } = D.mask(text, findings, selectedIds, state.map);
+      state.map = map;
+      recordStats(findings.filter((f) => selectedIds.includes(f.id)));
+      const dt = new DataTransfer();
+      dt.setData('text/plain', masked);
+      const paste = new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true });
+      target.focus?.();
+      redispatch(target, () => paste);
+      if (!paste.defaultPrevented) document.execCommand('insertText', false, masked);
+    } finally {
+      state.reviewing = false;
+    }
+  }
+
   // 붙여넣기
   on('paste', async (e) => {
     if (!state.enabled || state.bypass) return;
     const files = filesOf(e.clipboardData?.files);
-    if (!files.length) return;
+    if (!files.length) return reviewLongText(e);
     block(e);
     log(`붙여넣은 파일 ${files.length}개 가로챔`);
     const target = e.target;

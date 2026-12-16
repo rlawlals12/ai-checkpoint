@@ -94,6 +94,7 @@ function detect(text, options = {}) {
     return {
       ...c,
       ...sc,
+      value: text.slice(c.start, c.end), // 겹친 카드 후보를 합쳤을 수 있어 다시 읽는다
       confidence: C_NAME[c.C],
       label: c.kind ? `${t.label} · ${c.kind}` : t.label,
       reason: withOthers ? NAME_WITH_OTHERS.reason : t.reason,
@@ -118,8 +119,14 @@ function resolveOverlaps(candidates) {
   const sorted = [...candidates].sort((a, b) => rank(a.type) - rank(b.type) || a.start - b.start || b.end - a.end);
   const kept = [];
   for (const c of sorted) {
-    const overlaps = kept.some((k) => c.start < k.end && k.start < c.end);
-    if (!overlaps) kept.push(c);
+    const hit = kept.find((k) => c.start < k.end && k.start < c.end);
+    if (!hit) kept.push(c);
+    else if (hit.type === 'CARD' && c.type === 'CARD') {
+      // 카드 후보끼리 겹치면 합쳐서 모두 가린다 (한쪽만 남기면 카드번호 일부가 보일 수 있다)
+      hit.start = Math.min(hit.start, c.start);
+      hit.end = Math.max(hit.end, c.end);
+      hit.C = Math.max(hit.C, c.C);
+    }
   }
   return kept.sort((a, b) => a.start - b.start);
 }

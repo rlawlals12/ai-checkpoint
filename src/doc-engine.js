@@ -460,8 +460,13 @@ async function analyzeZip(kind, bytes, options) {
     internal.set(id, { kind: 'meta', apply: meta.apply });
   }
 
+  // 링크 주소(mailto: 등)는 cleanZip에서 지울 수 있게 읽어 둔다
+  for (const p of paths.filter((x) => /_rels\/[^/]*\.rels$/.test(x))) await load(p);
+  const warnings = [];
+  if (paths.some((p) => /^(?:word|ppt|xl)\/media\/|^BinData\//i.test(p))) warnings.push('문서 속 사진은 검사하지 못했어요. 사진에 개인정보가 없는지 직접 확인하세요.');
+
   applyDocNameRule(findings);
-  return { kind, zip, docs, findings, internal, notes };
+  return { kind, zip, docs, findings, internal, notes, warnings };
 }
 
 async function cleanZip(session, selected, map) {
@@ -491,6 +496,23 @@ async function cleanZip(session, selected, map) {
       info.entry.dirty = true;
     }
     if (info.kind === 'meta') info.apply();
+  }
+  // 글자를 가려도 링크 주소에 원래 값이 남으므로 함께 지운다
+  const maskedValues = textEdits.map((t) => t.value);
+  for (const [path, entry] of docs) {
+    if (!path.endsWith('.rels')) continue;
+    for (const r of entry.doc.getElementsByTagName('Relationship')) {
+      if (r.getAttribute('TargetMode') !== 'External') continue;
+      let target = r.getAttribute('Target') || '';
+      try {
+        target = decodeURIComponent(target);
+      } catch (_) {
+        /* 풀 수 없으면 그대로 비교 */
+      }
+      if (!/^(?:mailto|tel):/i.test(target) && !maskedValues.some((v) => target.includes(v))) continue;
+      r.setAttribute('Target', 'about:blank');
+      entry.dirty = true;
+    }
   }
   // 새 압축 파일을 원래 순서대로 만든다.
   //  - 바뀐 XML만 새 내용으로 넣는다.
@@ -647,6 +669,20 @@ async function analyzePdf(bytes, options) {
       internal.set(id, { page: p, boxes, type: f.type, value: f.value });
     }
 
+    // 1-1) 입력 양식 칸의 값과 메모 (글자 층에는 들어오지 않는다)
+    for (const a of await page.getAnnotations()) {
+      const text = [a.fieldValue, a.contentsObj?.str].flat().filter((v) => typeof v === 'string').join('\n');
+      if (!text) continue;
+      const [ax, ay] = toViewport(viewport, a.rect[0], a.rect[1]);
+      const [bx, by] = toViewport(viewport, a.rect[2], a.rect[3]);
+      const box = { x0: Math.min(ax, bx), y0: Math.min(ay, by), x1: Math.max(ax, bx), y1: Math.max(ay, by) };
+      for (const f of D.detect(text, options)) {
+        const id = `a${n++}`;
+        findings.push({ id, type: f.type, label: `${f.label} (양식·메모)`, level: f.level, reason: f.reason, value: f.value, where });
+        internal.set(id, { page: p, boxes: [box], type: f.type, value: f.value });
+      }
+    }
+
     // 2) 눈에 안 보이는 글자
     let hidden = null;
     const flush = () => {
@@ -686,9 +722,12 @@ async function analyzePdf(bytes, options) {
       const ocr = await AIGateOCR.recognize(canvas).catch(() => ({ available: false }));
       if (ocr.available) {
         ocrPages++;
-        const seen = new Set(textFound.map((f) => f.value.replace(/\s/g, '')));
+        // 값도 같고 자리도 겹칠 때만 중복으로 본다 (같은 번호가 사진에 또 있으면 그것도 가린다)
+        const hit = (a, b) => a.x0 < b.x1 && b.x0 < a.x1 && a.y0 < b.y1 && b.y0 < a.y1;
+        const bare = (s) => s.replace(/\s/g, '');
+        const isDup = (f) => textFound.some((t) => bare(t.value) === bare(f.value) && f.boxes.every((b) => t.boxes.some((c) => hit(b, c))));
         for (const f of D.detectInTokens(D.tokensFromOcrLines(ocr.lines), options)) {
-          if (seen.has(f.value.replace(/\s/g, ''))) continue;
+          if (isDup(f)) continue;
           const id = `o${n++}`;
           findings.push({ id, type: f.type, label: `${f.label} (그림 속)`, level: f.level, reason: f.reason, value: f.value, where });
           internal.set(id, { page: p, boxes: f.boxes, type: f.type, value: f.value });
