@@ -43,7 +43,12 @@ export function createEditor(ctx) {
     const dt = new DataTransfer();
     dt.setData('text/plain', text);
     const paste = new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true });
-    editor.dispatchEvent(paste);
+    state.bypass = true; // 우리가 넣는 글은 붙여넣기 검사(file-guard)에서 건너뛴다
+    try {
+      editor.dispatchEvent(paste);
+    } finally {
+      state.bypass = false;
+    }
     if (paste.defaultPrevented) return; // 편집기가 붙여넣기를 처리함
     // 2) 붙여넣기를 처리하지 않는 편집기는 예전 방식으로
     document.execCommand('insertText', false, text);

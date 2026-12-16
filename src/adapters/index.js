@@ -61,6 +61,17 @@ export function findSendButton(adapter) {
   return adapter.sendButton ? document.querySelector(adapter.sendButton) : null;
 }
 
+/** 버튼에서 가장 가까운 입력창 (보낸 메시지를 수정하는 칸 등). 없으면 null */
+export function editorNear(adapter, btn) {
+  const sel = [adapter.editor, GENERIC.editor].filter(Boolean).join(', ');
+  let box = btn?.parentElement;
+  for (let i = 0; i < 4 && box; i++, box = box.parentElement) {
+    const found = [...box.querySelectorAll(sel)].find((e) => visible(e) && !e.closest(OURS));
+    if (found) return found;
+  }
+  return null;
+}
+
 /** 이 버튼이 보내기 버튼인지 */
 export function isSendButton(adapter, btn) {
   if (!btn) return false;
@@ -68,6 +79,7 @@ export function isSendButton(adapter, btn) {
   // 일반 규칙: 입력창 가까이에 있고 이름이 "보내기/전송/Send"인 버튼
   const label = `${btn.getAttribute('aria-label') || ''} ${btn.getAttribute('title') || ''} ${btn.getAttribute('data-testid') || ''} ${btn.textContent || ''}`;
   if (!GENERIC.sendWords.test(label) && btn.type !== 'submit') return false;
+  if (GENERIC.sendWords.test(label) && editorNear(adapter, btn)) return true;
   const editor = findEditor(adapter) || document.activeElement;
   if (!editor || !editor.isConnected) return false;
   let box = editor;
