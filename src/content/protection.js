@@ -3,6 +3,16 @@
  */
 import { AIGateUI as UI } from '../ui.js';
 import * as SITE from '../adapters/index.js';
+import { isConnected } from './state.js';
+
+/** 확장이 다시 로드되어 이 탭과 연결이 끊겼을 때의 안내 */
+export function showDisconnected() {
+  UI.showBanner(
+    'disconnected',
+    '확장이 업데이트됐어요 — 이 페이지를 새로고침(F5)해 주세요',
+    '새로고침하기 전에는 사진과 문서를 검사할 수 없어 첨부하지 않아요. 쓰던 글이 있으면 복사해 둔 뒤 새로고침하세요.'
+  );
+}
 
 export function createProtection(ctx, editorTools) {
   const { site, GENERIC, state } = ctx;
@@ -15,6 +25,7 @@ export function createProtection(ctx, editorTools) {
   let missingSince = 0;
   function checkProtection() {
     if (!state.enabled) return UI.hideBanner('off');
+    if (!isConnected()) return showDisconnected();
     if (!SITE.isChatPage(site, location.pathname)) return UI.hideBanner('off'); // 대화 화면이 아님
     const found = !!findEditor() || !!document.querySelector(GENERIC.editor);
     const now = Date.now();

@@ -7,6 +7,8 @@ import { AIGateFiles as FILES } from '../files.js';
 import { AIGateDetector as D } from '../detector.js';
 import { AIGateUI as UI } from '../ui.js';
 import * as SITE from '../adapters/index.js';
+import { isConnected } from './state.js';
+import { showDisconnected } from './protection.js';
 
 /** 이 길이를 넘는 글은 붙여넣을 때 바로 검사한다 (사이트가 첨부로 바꾸는 기준보다 작게) */
 const LONG_PASTE = 1000;
@@ -21,6 +23,11 @@ export function installFileGuard(ctx) {
 
   /** 검사 → 결과 화면 → 보낼 파일. 취소면 null */
   async function reviewFiles(files) {
+    if (!isConnected()) {
+      UI.hideBanner('disconnected'); // 전에 닫았어도 다시 보이게
+      showDisconnected();
+      return null; // 검사할 수 없으므로 첨부하지 않는다
+    }
     const r = await FILES.review(files, { customWords: state.customWords, map: state.map });
     if (!r) return null;
     state.map = r.map;
