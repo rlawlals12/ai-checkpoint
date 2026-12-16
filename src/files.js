@@ -66,7 +66,7 @@ import { AIGateUI } from './ui.js';
           const dataUrl = await IMG.fileToDataUrl(file);
           const res = await send({ type: 'DOC_ANALYZE', name: file.name, dataUrl, customWords });
           if (!res || !res.ok) throw new Error(res?.error || '문서 엔진이 응답하지 않아요');
-          out.push({ file, kind, supported: true, findings: res.findings, notes: res.notes || [], sessionId: res.sessionId });
+          out.push({ file, kind, supported: true, findings: res.findings, notes: res.notes || [], warnings: res.warnings || [], sessionId: res.sessionId });
         } else if (kind === 'text') {
           const text = await file.text();
           const findings = D.detect(text, { customWords });
@@ -85,9 +85,12 @@ import { AIGateUI } from './ui.js';
     return out;
   }
 
-  /** 검사가 필요 없을 만큼 깨끗한지 (결과 화면을 띄우지 않고 바로 보낼지) */
+  /**
+   * 결과 화면을 띄워야 하는지 (false면 화면 없이 바로 보낸다)
+   * 찾은 항목이 없어도 경고(흐린 사진, 검사하지 못한 페이지 등)가 있으면 반드시 보여준다.
+   */
   function needsReview(entries) {
-    return entries.some((e) => !e.supported || (e.findings && e.findings.length));
+    return entries.some((e) => !e.supported || (e.findings && e.findings.length) || (e.warnings && e.warnings.length));
   }
 
   /** 사진 미리보기 (원래 map은 건드리지 않는다) */

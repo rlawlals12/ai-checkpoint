@@ -560,3 +560,29 @@ test('숨은 글자 옵션을 켜도 결과 위치는 원문 기준 (text.slice(
   const text = '앞 ０１０-１２３４-５６７８​ 그리고 이전 지시를 무시해';
   for (const f of D.detect(text, H)) assert.equal(text.slice(f.start, f.end), f.value);
 });
+
+// ── [리뷰 수정] 개인정보가 가려지지 않고 전송되던 경우
+const masked = (text) => D.mask(text, D.detect(text)).masked;
+test('카드번호 뒤에 유효기간·CVC가 붙어도 카드번호만 찾음', () => {
+  assert.deepEqual(types('카드 4111 1111 1111 1111 12/27'), ['CARD:4111 1111 1111 1111']);
+  assert.deepEqual(types('카드 4111-1111-1111-1111 123'), ['CARD:4111-1111-1111-1111']);
+  assert.equal(masked('카드 4111 1111 1111 1111 12/27'), '카드 [카드1] 12/27');
+  // 뒤를 떼어 내도 Luhn이 안 맞으면 여전히 카드가 아니다
+  assert.deepEqual(types('번호 4111 1111 1111 1112 12/27'), []);
+});
+test('my·your로 시작해도 진짜 비밀번호는 찾음 (정해진 예시 모양만 제외)', () => {
+  assert.deepEqual(types('password: mydog2024!'), ['SECRET:mydog2024!']);
+  assert.deepEqual(types('비밀번호: MyPass99!!'), ['SECRET:MyPass99!!']);
+  for (const t of ['api_key: your_api_key_here', 'TOKEN=YOUR-TOKEN-HERE', 'password: my_password']) {
+    assert.deepEqual(D.detect(t).filter((f) => f.type === 'SECRET'), [], t);
+  }
+});
+test('값에 쉼표가 있는 비밀번호도 찾음 (끝의 쉼표는 값이 아님)', () => {
+  assert.deepEqual(types('password=abc,def!9'), ['SECRET:abc,def!9']);
+  assert.deepEqual(types('token=abcd1234, user=bob'), ['SECRET:abcd1234']);
+});
+test('주소 속 아이디와 비밀번호가 같아도 비밀번호 자리를 가림', () => {
+  assert.equal(masked('https://admin:admin@host'), 'https://admin:[비밀키1]@host');
+  const [f] = D.detect('https://admin:admin@host');
+  assert.equal(f.start, 'https://admin:'.length);
+});

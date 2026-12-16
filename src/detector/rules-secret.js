@@ -7,12 +7,22 @@
 
 // ---- [비밀키 추가] 비밀값처럼 생겼지만 아닌 것 걸러내기 ----
 
+/**
+ * your·my로 시작하는 "이름 모양" 예시 값인지: your_api_key, YOUR-TOKEN-HERE, my_password, mySecretKey …
+ * 영문자와 _·- 로만 되어 있고, 뒷부분에 key·token·secret·password 같은 자리 채우기 단어가 있어야 한다.
+ * 숫자·기호가 섞인 진짜 비밀번호(mydog2024!, MyPass99!!)는 예시로 보지 않는다.
+ */
+function isExampleName(v) {
+  const m = /^(?:your|my)[_-]?([A-Za-z_-]+)$/i.exec(v);
+  return !!m && /key|token|secret|pass(?:word)?|pwd|api|cred|here|value/i.test(m[1]);
+}
+
 /** 진짜 값이 아니라 자리 채우기용 글자인지: ****, xxxx, <your-key>, ${DB_PASSWORD}, {{token}}, your_api_key, changeme … */
 function isPlaceholderValue(v) {
   return (
     /^[*xX•·.]+$/.test(v) ||
     /^<.*>$|^\$\{.*\}$|^\{\{.*\}\}$|^%.*%$/.test(v) ||
-    /^(?:your|my)[_-]?/i.test(v) ||
+    isExampleName(v) ||
     /^(?:changeme|password|secret|token|example|sample|dummy|test|null|none|undefined|true|false)$/i.test(v)
   );
 }
@@ -58,18 +68,18 @@ export const SECRET_RULES = [
   // 디스코드 봇 토큰: 점(.)으로 나뉜 세 부분, 첫 부분은 M·N·O로 시작 (형식만 보므로 확신도 2)
   { type: 'SECRET', regex: /(?<![A-Za-z0-9_-])[MNO][A-Za-z0-9_-]{23,25}\.[A-Za-z0-9_-]{6}\.[A-Za-z0-9_-]{27,38}(?![A-Za-z0-9_-])/g, accept: () => ({ C: 2, kind: '디스코드 봇 토큰' }) },
   // Azure 연결 문자열의 AccountKey=… 값만
-  { type: 'SECRET', regex: /AccountKey=([A-Za-z0-9+/]{80,}={0,2})/g, group: 1, accept: () => ({ C: 3, kind: 'Azure 저장소 키' }) },
+  { type: 'SECRET', regex: /AccountKey=([A-Za-z0-9+/]{80,}={0,2})/gd, group: 1, accept: () => ({ C: 3, kind: 'Azure 저장소 키' }) },
   // Authorization: Bearer <토큰> 의 토큰 부분만
   {
     type: 'SECRET',
-    regex: /\bBearer\s+([A-Za-z0-9._~+/-]{20,}=*)/g,
+    regex: /\bBearer\s+([A-Za-z0-9._~+/-]{20,}=*)/gd,
     group: 1,
     accept: (m) => (isPlaceholderValue(m[1]) ? null : { C: 2, kind: '인증 토큰(Bearer)' }),
   },
   {
     // 주소 안의 비밀번호: https://user:비밀번호@host → 비밀번호 부분만
     type: 'SECRET',
-    regex: /\b[a-z][a-z0-9+.-]*:\/\/[^\s:@\/]+:([^\s@\/]+)@/gi,
+    regex: /\b[a-z][a-z0-9+.-]*:\/\/[^\s:@\/]+:([^\s@\/]+)@/gid,
     group: 1,
     accept: () => ({ C: 3, kind: '주소(URL) 속 비밀번호' }),
   },
@@ -77,8 +87,9 @@ export const SECRET_RULES = [
     // PASSWORD=..., DB_PASSWORD: ..., AWS_SECRET_ACCESS_KEY=..., GITHUB_TOKEN=..., 비밀번호: ... → 값 부분만
     // [비밀키 추가] 이름 앞뒤에 다른 글자가 붙은 환경변수 이름(DB_·_ACCESS_KEY)과 token·private_key까지 받는다
     // 괄호 1 = 이름, 괄호 2 = 값
+    // 값에는 쉼표가 들어갈 수 있다(password=abc,def!9). 값 끝의 쉼표(목록 구분)는 넣지 않는다
     type: 'SECRET',
-    regex: /(?<![A-Za-z0-9])([A-Za-z0-9_-]*(?:password|passwd|pwd|secret|token|api[_-]?key|access[_-]?key|private[_-]?key)[A-Za-z0-9_-]*|비밀번호|패스워드|비번)["']?\s*[:=]\s*["']?([^\s"'<>,;]{4,})/gi,
+    regex: /(?<![A-Za-z0-9])([A-Za-z0-9_-]*(?:password|passwd|pwd|secret|token|api[_-]?key|access[_-]?key|private[_-]?key)[A-Za-z0-9_-]*|비밀번호|패스워드|비번)["']?\s*[:=]\s*["']?([^\s"'<>;]{3,}[^\s"'<>,;])/gid,
     group: 2,
     accept(m) {
       // 자리 채우기 값(****, <your-key>, ${VAR}, changeme), 설명("8자 이상"), 한글 단어, 폴더 경로,

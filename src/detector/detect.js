@@ -54,8 +54,14 @@ function detect(text, options = {}) {
       // E1 실험 'regex' 모드: 검증·문맥 조건에서 탈락했어도 "형식만 일치(C=1)"로 받아들인다
       if (!ok && ablation === 'regex') ok = { C: 1 };
       if (!ok) continue;
-      const value = rule.group ? m[rule.group] : m[0];
-      const start = rule.group ? m.index + m[0].indexOf(value) : m.index;
+      // 찾은 값과 시작 위치
+      // - group 규칙은 괄호 부분의 실제 위치(d 플래그의 m.indices)를 쓴다.
+      //   indexOf로 찾으면 같은 글자가 앞에 또 있을 때 엉뚱한 곳을 가린다 (https://admin:admin@host → 아이디 admin)
+      // - accept가 length를 돌려주면 앞쪽 그만큼만 쓴다 (카드번호 뒤 유효기간을 떼어 낸 경우)
+      let value = rule.group ? m[rule.group] : m[0];
+      let start = m.index;
+      if (rule.group) start = m.indices ? m.indices[rule.group][0] : m.index + m[0].indexOf(value);
+      if (ok.length) value = value.slice(0, ok.length);
       // 4단계 문맥 가중: 정규화한 글(norm) 기준 위치로 앞뒤 단어를 본다
       const cx = ablation === 'full' ? applyContext(rule.type, ok.C, norm, start, start + value.length) : { C: ok.C };
       add(rule.type, start, start + value.length, { kind: ok.kind, ...cx });

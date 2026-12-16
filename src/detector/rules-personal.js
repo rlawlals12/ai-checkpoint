@@ -33,6 +33,29 @@ const ADDRESS_REGEX = new RegExp(
 
 const HEALTH_WORDS = ['우울증', '공황장애', '조현병', '당뇨', '고혈압', '암 진단', '항암', '진단서', '처방전', '정신과', '임신', 'HIV', '성병', '수술', '난임'];
 
+/**
+ * 카드번호 판정 (CARD 규칙의 accept가 부른다)
+ * @param {string} s     후보 글자 (숫자와 공백·하이픈)
+ * @param {number} index 후보가 시작하는 위치 (주변 단어 확인용)
+ * @param {string} text  정규화한 글 전체
+ */
+function judgeCard(s, index, text) {
+  const digits = onlyDigits(s);
+  if (digits.length < 13 || digits.length > 19) return null;
+  if (isRepeatedDigit(digits)) return null; // 0000… 같은 채우기 숫자는 제외
+  if (!luhnOk(digits)) return null;
+  // [PR 9] 계좌번호도 10%쯤은 우연히 Luhn을 통과한다 (평가에서 발견).
+  // 1) 카드번호 묶음 모양(4-4-4-4 등)이면 바로 카드로 본다
+  const groups = s.split(/[ -]/).map((g) => g.length);
+  const odd = groups.length > 1 && !CARD_GROUPS.has(groups.join('-'));
+  if (!odd && groups.length > 1) return { C: 3 };
+  // 2) 붙여 썼거나 낯선 묶음 모양인데 주변에 은행 단어만 있고 카드 단어는 없으면 계좌번호 규칙에 양보한다
+  const near = (re) => hasKeywordNear(text, index, index + s.length, re);
+  if (near(BANK_WORDS) && !near(CARD_WORDS)) return null;
+  // 3) 낯선 묶음 모양은 버리지 않고 확신도만 낮춘다 (카드는 확신도와 상관없이 항상 가림)
+  return { C: odd ? 2 : 3 };
+}
+
 export const PERSONAL_RULES = [
   {
     type: 'RRN',
@@ -63,20 +86,17 @@ export const PERSONAL_RULES = [
     type: 'CARD',
     regex: /(?<!\d)(?:\d[ -]?){12,18}\d(?!\d)/g,
     accept(m, text) {
-      const digits = onlyDigits(m[0]);
-      if (digits.length < 13 || digits.length > 19) return null;
-      if (isRepeatedDigit(digits)) return null; // 0000… 같은 채우기 숫자는 제외
-      if (!luhnOk(digits)) return null;
-      // [PR 9] 계좌번호도 10%쯤은 우연히 Luhn을 통과한다 (평가에서 발견).
-      // 1) 카드번호 묶음 모양(4-4-4-4 등)이면 바로 카드로 본다
-      const groups = m[0].split(/[ -]/).map((g) => g.length);
-      const odd = groups.length > 1 && !CARD_GROUPS.has(groups.join('-'));
-      if (!odd && groups.length > 1) return { C: 3 };
-      // 2) 붙여 썼거나 낯선 묶음 모양인데 주변에 은행 단어만 있고 카드 단어는 없으면 계좌번호 규칙에 양보한다
-      const near = (re) => hasKeywordNear(text, m.index, m.index + m[0].length, re);
-      if (near(BANK_WORDS) && !near(CARD_WORDS)) return null;
-      // 3) 낯선 묶음 모양은 버리지 않고 확신도만 낮춘다 (카드는 확신도와 상관없이 항상 가림)
-      return { C: odd ? 2 : 3 };
+      // 정규식은 뒤에 붙은 숫자 묶음(유효기간·CVC)까지 함께 잡을 수 있다: '4111 1111 1111 1111 12/27' → '…1111 12'
+      // 그대로 검사해 실패하면 뒤쪽 묶음을 하나씩 떼어 내며 다시 검사하고, 줄였으면 length로 알려 준다 (detect.js)
+      // 묶음 경계에서만 자른다 (붙여 쓴 숫자를 임의로 자르면 Luhn이 우연히 맞는 경우가 늘어난다)
+      let s = m[0];
+      for (;;) {
+        const r = judgeCard(s, m.index, text);
+        if (r) return s === m[0] ? r : { ...r, length: s.length };
+        const cut = s.search(/[ -]\d+$/);
+        if (cut <= 0) return null;
+        s = s.slice(0, cut);
+      }
     },
   },
   {
@@ -116,14 +136,14 @@ export const PERSONAL_RULES = [
   {
     type: 'NAME',
     // "이름: 홍길동" / "성명 홍길동"
-    regex: new RegExp(`(?:이름|성명|성함)\\s*[:：]?\\s*([${SURNAMES}][가-힣]{1,2})(?![가-힣])`, 'g'),
+    regex: new RegExp(`(?:이름|성명|성함)\\s*[:：]?\\s*([${SURNAMES}][가-힣]{1,2})(?![가-힣])`, 'gd'),
     group: 1,
     accept: () => ({ C: 2 }),
   },
   {
     type: 'NAME',
     // "김민수 씨", "박지은님", "이서연 대리"
-    regex: new RegExp(`(?<![가-힣])([${SURNAMES}][가-힣]{1,2})(?=\\s?${TITLES})`, 'g'),
+    regex: new RegExp(`(?<![가-힣])([${SURNAMES}][가-힣]{1,2})(?=\\s?${TITLES})`, 'gd'),
     group: 1,
     accept: () => ({ C: 1 }),
   },
