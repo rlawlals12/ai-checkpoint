@@ -616,11 +616,13 @@ async function analyzePdf(bytes, options) {
     throw e;
   }
   const notes = [];
+  // 검사하지 못한 부분 안내: 찾은 항목이 없어도 결과 화면을 띄우도록 notes와 따로 모은다 (files.js needsReview)
+  const warnings = [];
   const findings = [];
   const internal = new Map();
   const pageCount = pdf.numPages;
   const limit = Math.min(pageCount, PDF_MAX_PAGES);
-  if (pageCount > limit) notes.push(`페이지가 많아 앞 ${limit}쪽만 검사했어요. 나머지 ${pageCount - limit}쪽은 확인하지 못했어요.`);
+  if (pageCount > limit) warnings.push(`페이지가 많아 앞 ${limit}쪽만 검사했어요. 나머지 ${pageCount - limit}쪽은 확인하지 못했어요.`);
   let ocrPages = 0;
   let n = 0;
   const imageOps = IMAGE_OPS();
@@ -692,7 +694,7 @@ async function analyzePdf(bytes, options) {
           internal.set(id, { page: p, boxes: f.boxes, type: f.type, value: f.value });
         }
       } else if (!hasImage || textLen < 20) {
-        notes.push(`${p}쪽은 스캔한 페이지 같은데 글자 인식(OCR)을 하지 못했어요.`);
+        warnings.push(`${p}쪽은 스캔한 페이지 같은데 글자 인식(OCR)을 하지 못했어요. 이 쪽은 직접 확인하세요.`);
       }
     }
     page.cleanup();
@@ -708,7 +710,7 @@ async function analyzePdf(bytes, options) {
 
   applyDocNameRule(findings);
   notes.push('가릴 내용이 있는 페이지는 그림으로 다시 만들어 밑에 있던 글자까지 지워요. 나머지 페이지는 그대로 둬요.');
-  return { kind: 'pdf', bytes, pdf, findings, internal, notes, pageCount };
+  return { kind: 'pdf', bytes, pdf, findings, internal, notes, warnings, pageCount };
 }
 
 async function cleanPdf(session, selected, map) {
@@ -791,7 +793,7 @@ async function handle(msg) {
     const session = kind === 'pdf' ? await analyzePdf(bytes, options) : await analyzeZip(kind, bytes, options);
     const sessionId = `s${nextId++}`;
     sessions.set(sessionId, { ...session, name: msg.name });
-    return { ok: true, sessionId, kind, findings: session.findings, notes: session.notes };
+    return { ok: true, sessionId, kind, findings: session.findings, notes: session.notes, warnings: session.warnings || [] };
   }
   if (msg.type === 'DOC_CLEAN') {
     const session = sessions.get(msg.sessionId);

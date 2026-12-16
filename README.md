@@ -79,8 +79,28 @@ ai-checkpoint/
 │  ├─ popup/              확장 아이콘 창 (Figma ③)
 │  └─ demo/               시연용 데모 페이지
 ├─ src/                   실제 기능
-│  ├─ detector.js         개인정보·비밀키 탐지, 위험도·이유, 가리기·복원, 위치(상자) 계산
-│  ├─ content.js          보내기·첨부 가로채기, 답변 복원, 보호 꺼짐 감시 (사이트 목록 SITES)
+│  ├─ detector.js         탐지기 입구 (AIGateDetector) — 실제 코드는 아래 detector/ 폴더
+│  ├─ detector/           탐지기를 기능별로 나눈 파일
+│  │  ├─ types.js         유형 표 · 위험도 계산 (S × C → 단계)
+│  │  ├─ normalize.js     1단계 정규화 (전각·대시·보이지 않는 글자)
+│  │  ├─ rules-secret.js  2단계 후보 추출 — 비밀키·비밀번호 규칙
+│  │  ├─ rules-personal.js 2단계 후보 추출 — 개인정보 규칙
+│  │  ├─ validate.js      3단계 검증 (체크섬 · Luhn · 생년월일)
+│  │  ├─ context.js       4단계 문맥 가중
+│  │  ├─ detect.js        탐지 본체 detect() · 겹침 정리
+│  │  ├─ hidden.js        숨은 글자 · 명령형 문구
+│  │  ├─ mask.js          가리기 (자리표시로 바꾸기)
+│  │  ├─ tokens.js        사진·PDF 글자 조각에서 찾기 (가릴 상자 좌표)
+│  │  └─ restore.js       답변 속 자리표시 되돌리기
+│  ├─ content.js          콘텐츠 스크립트 입구 (startContentScript) — 실제 코드는 아래 content/ 폴더
+│  ├─ content/            콘텐츠 스크립트를 기능별로 나눈 파일
+│  │  ├─ state.js         공용 상태(ctx) · 설정 불러오기 · 통계 기록 · 이벤트 막기
+│  │  ├─ editor.js        입력창 찾기 · 읽기 · 쓰기 · 다시 보내기
+│  │  ├─ send-guard.js    1) 글 보내기 가로채기
+│  │  ├─ file-guard.js    2) 파일 가로채기 (붙여넣기 · 끌어다 놓기 · 첨부 버튼)
+│  │  ├─ restore-view.js  3) 답변 속 자리표시를 내 화면에서만 원래 값으로
+│  │  └─ protection.js    4) 보호 꺼짐 경고
+│  ├─ adapters/           사이트별 입력창·보내기 버튼 선택자 (chatgpt.js · claude.js)
 │  ├─ ui.js               경고 창 전부 (Figma ①②④) — Shadow DOM
 │  ├─ files.js            보낼 파일 분류 → 검사 → 결과 화면 → 가린 파일
 │  ├─ image.js      사진 GPS·EXIF, 회전·흑백·대비 보정, 가린 사진 만들기

@@ -9,6 +9,8 @@
 import { AIGateDetector as D } from './detector.js'; // 또는 import D from './detector.js'
 ```
 
+> 코드는 `src/detector/` 폴더에 기능별로 나뉘어 있고(정규화 · 규칙 · 검증 · 문맥 · 탐지 · 가리기 · 조각 · 복원), `src/detector.js`는 그 함수들을 모아 위의 `AIGateDetector` 하나로 내보내는 입구다. 가져오는 방법과 함수 이름은 나누기 전과 같다.
+
 ## 공통 약속
 
 1. **위치(`start`, `end`)는 항상 사용자가 쓴 원문 기준**이다. (`text.slice(start, end) === value`)
