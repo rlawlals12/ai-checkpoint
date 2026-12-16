@@ -19,4 +19,7 @@ export default {
   /** 확인용 (__aiGateCheck) */
   answer: '.font-claude-response, [data-is-streaming]',
   fileInput: 'input[type="file"]',
+
+  /** 끌어다 놓은 파일을 가린 뒤 첨부 칸(fileInput)으로 넣는다. 다시 보낸 drop을 사이트가 받지 않기 때문 */
+  dropViaInput: true,
 };

@@ -342,7 +342,9 @@ import { AIGateDetector } from './detector.js';
           let maskedUrl = null;
           let showingOriginal = false;
           let seq = 0;
+          let paintGps = () => {};
           const rerender = async () => {
+            paintGps(); // 가릴 부분이 바뀌면 GPS 안내 문구도 다시 맞춘다
             const my = ++seq;
             const url = await renderPreview(i, sel);
             if (my !== seq || !url) return;
@@ -369,12 +371,23 @@ import { AIGateDetector } from './detector.js';
           const gpsF = (e.findings || []).find((f) => f.type === 'GPS' || f.type === 'EXIF');
           let gpsChip = null;
           if (gpsF) {
-            gpsChip = el('span', { class: 'btn accent small' });
-            const paint = () => (gpsChip.textContent = sel.has(gpsF.id) ? (gpsF.type === 'GPS' ? 'GPS를 지웠어요' : '사진 정보를 지웠어요') : 'GPS를 지우지 않아요');
+            // 글자(gpsLabel)와 토글을 감싼 상자(gpsChip)를 다른 변수로 둔다.
+            // 같은 변수를 쓰면 토글을 끌 때 상자 전체 글자가 바뀌면서 토글이 지워져 다시 켤 수 없었다.
+            const gpsLabel = el('span', { class: 'btn accent small' });
+            const what = gpsF.type === 'GPS' ? 'GPS' : '사진 정보';
+            const paint = () => {
+              const on = sel.has(gpsF.id);
+              // 가릴 부분이 하나라도 켜져 있으면 사진을 새로 그리므로 GPS도 함께 지워진다 (files.js clean)
+              const redraw = (e.findings || []).some((f) => f.boxes && f.boxes.length && sel.has(f.id));
+              gpsLabel.textContent = on ? `${what}를 지웠어요` : redraw ? `가린 부분이 있어 ${what}도 함께 지워져요` : `${what}를 지우지 않아요`;
+              gpsLabel.title = !on && redraw ? '검은 박스를 그리려고 사진을 새로 만들면 위치·촬영 정보는 남지 않아요. 원본 그대로 보내려면 가릴 항목을 모두 끄세요.' : '';
+              gpsLabel.className = on || redraw ? 'btn accent small' : 'btn secondary small';
+            };
+            paintGps = paint;
             const gsw = guardedToggle(gpsF, sel, list, () => paint());
             gsw.title = gpsF.reason;
             paint();
-            gpsChip = el('span', { class: 'mini' }, [gsw, gpsChip]);
+            gpsChip = el('span', { class: 'mini' }, [gsw, gpsLabel]);
           }
           children.push(el('div', { class: 'chips' }, [viewBtn, gpsChip]));
           rerender();
